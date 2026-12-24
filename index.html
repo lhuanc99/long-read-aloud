@@ -54,7 +54,7 @@
             <label>
               <span>朗读方式</span>
               <select id="engineInput">
-                <option value="edge">Edge TTS（免费神经语音）</option>
+                <option value="edge">Edge TTS（在线神经语音）</option>
                 <option value="browser">浏览器本地语音（无需 API Key）</option>
               </select>
             </label>
@@ -76,7 +76,7 @@
               </select>
             </label>
           </div>
-          <p class="hint">到达设定时间后自动暂停，并记住当前段落。语速可以随时调整。</p>
+          <p class="hint">到达设定时间后自动暂停，重新放入相同文章时可从上次段落继续。语速调整在下一段生效。</p>
         </div>
 
         <div class="card player-card">
@@ -100,7 +100,12 @@
         </div>
         <div class="outline" id="outline"></div>
       </section>
-      <p class="disclosure">提示：Edge TTS 使用在线神经语音服务，听到的是 AI 生成的声音，不是真人录音。</p>
+      <section class="card privacy-card">
+        <h2>隐私与使用说明</h2>
+        <label class="analytics-choice"><input type="checkbox" id="analyticsOptIn" /> 自愿提供匿名使用统计，帮助改进朗读器</label>
+        <p class="hint">默认关闭，可随时取消。开启后仅统计每日浏览、回访、开始朗读次数和估算播放时长；不发送文章、网页地址、账号、设备标识或 IP 地址作为统计数据。浏览器本地记住选择及上次统计日期（朗读进度也仅保存在本机），平台基础访问日志可能独立记录网络信息。</p>
+        <p class="hint">网页提取需要将链接发送至服务器；在线朗读会把每段文字发送给 Edge 在线语音服务。请勿输入密码、私密文件或含访问令牌的链接，只使用有权阅读的内容。语音为 AI 合成，服务可能限流或暂时中断。</p>
+      </section>
     </main>
     <script src="/app.js"></script>
   </body>

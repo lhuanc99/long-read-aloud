@@ -73,3 +73,8 @@ audio { width: 100%; margin-top: 18px; height: 38px; }
   .url-row { display: block; }
   .url-row button { width: 100%; margin-top: 8px; }
 }
+
+.privacy-card { margin-top: 16px; }
+.analytics-choice { display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; }
+.analytics-choice input { width:18px; height:18px; flex:none; accent-color:var(--purple); }
+.privacy-card .hint { margin:8px 0 0; line-height:1.6; }

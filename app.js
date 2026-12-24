@@ -8,11 +8,84 @@ const state = {
   sessionStartedAt: 0,
   sessionEndsAt: 0,
   timer: null,
-  audioCache: new Map(),
-  activeObjectUrl: null
+  articleKey: "",
+  activeObjectUrl: null,
+  generation: 0,
+  speechAbort: null
 };
 
-const demoText = `《论持久战》节选\n\n战争的伟力之最深厚的根源，存在于民众之中。抗日战争不是少数人的事业，而是全民族的事业。只要把广大人民组织起来、武装起来，战争就有了最可靠的基础。\n\n对于长期战争，不能只看眼前的强弱，也不能只看一时的进退。战争的发展有自己的规律，正确认识这些规律，才能在困难中找到主动。\n\n这段示例文字用于测试分段、进度和连续朗读功能。你可以替换成自己的文章。`;
+const demoText = `阅读是一种主动探索。每天留出一小段时间，把注意力放在自己感兴趣的问题上，也是一种积累知识的方法。\n\n你可以在散步、通勤或休息时听一篇文章，随时暂停，再继续听。\n\n这段示例文字用于测试分段、进度和连续朗读功能。你可以替换成自己的文章。`;
+
+function getPreference(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function setPreference(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
+}
+const analytics = { enabled: getPreference("reader-statistics") === "yes", visitPending: false, visitDay: "", started: false, seconds: 0, last: null };
+function sendStatistic(body) {
+  if (!analytics.enabled) return Promise.resolve(false);
+  return fetch("/api/analytics", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body), keepalive: true
+  }).then(res => res.ok, () => false);
+}
+async function recordVisit() {
+  const day = new Date().toISOString().slice(0, 10);
+  const previous = getPreference("reader-statistics-day");
+  if (!analytics.enabled || analytics.visitPending || analytics.visitDay === day || previous === day) return;
+  analytics.visitPending = true;
+  if (await sendStatistic({ event: "visit", returning: Boolean(previous && previous !== day) })) {
+    analytics.visitDay = day;
+    if (analytics.enabled) setPreference("reader-statistics-day", day);
+  }
+  analytics.visitPending = false;
+}
+function recordStart() {
+  if (!analytics.enabled || !state.running || analytics.started) return;
+  analytics.started = true;
+  void recordVisit();
+  void sendStatistic({ event: "read_start" });
+}
+function flushListening() {
+  if (!analytics.enabled) return;
+  while (analytics.seconds >= 1) {
+    const seconds = Math.min(60, Math.floor(analytics.seconds));
+    analytics.seconds -= seconds;
+    void sendStatistic({ event: "listen", seconds });
+  }
+}
+function sampleListening() {
+  const player = $("audioPlayer");
+  const browser = $("engineInput").value === "browser";
+  const now = performance.now();
+  const playing = state.running && !state.paused && (browser
+    ? Boolean(window.speechSynthesis?.speaking && !window.speechSynthesis.paused)
+    : !player.paused && !player.ended && player.readyState >= 2);
+  const current = { playing, browser, now, time: player.currentTime, src: player.currentSrc };
+  const previous = analytics.last;
+  analytics.last = current;
+  if (!analytics.enabled || !playing) return;
+  recordStart();
+  if (previous?.playing && previous.browser === browser) {
+    const elapsed = (now - previous.now) / 1000;
+    if (browser) analytics.seconds += Math.min(elapsed, 3);
+    else if (previous.src === current.src) analytics.seconds += Math.min(elapsed, Math.max(0, current.time - previous.time), 60);
+  }
+  if (analytics.seconds >= 30) flushListening();
+}
+$("analyticsOptIn").checked = analytics.enabled;
+$("analyticsOptIn").addEventListener("change", event => {
+  analytics.enabled = event.target.checked;
+  setPreference("reader-statistics", analytics.enabled ? "yes" : "no");
+  analytics.last = null; analytics.seconds = 0;
+  if (analytics.enabled) { void recordVisit(); sampleListening(); }
+  else { try { localStorage.removeItem("reader-statistics-day"); } catch {} analytics.visitDay = ""; }
+});
+setInterval(sampleListening, 1000);
+window.addEventListener("pagehide", () => { sampleListening(); flushListening(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { sampleListening(); flushListening(); } });
+void recordVisit();
 
 function setStatus(text) { $("statusPill").textContent = text; }
 
@@ -39,7 +112,19 @@ function splitArticle(text, maxChars = 1500) {
     }
     if (buffer.trim()) chunks.push(buffer.trim());
   }
-  return chunks;
+  return chunks.flatMap(chunk => {
+    const parts = [];
+    let rest = chunk;
+    while (rest.length > maxChars) {
+      let cut = rest.lastIndexOf(" ", maxChars);
+      if (cut < maxChars / 2) cut = maxChars;
+      if (/[\uD800-\uDBFF]/.test(rest[cut - 1])) cut--;
+      parts.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts;
+  });
 }
 
 function updateStats() {
@@ -69,7 +154,15 @@ function prepare() {
     return;
   }
   state.chunks = splitArticle(text);
-  state.current = Number(localStorage.getItem("reader-progress") || 0);
+  // Keep a local-only fingerprint to avoid using another article's progress.
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  state.articleKey = text.length + ":" + (hash >>> 0).toString(16);
+  state.current = 0;
+  try {
+    const progress = JSON.parse(getPreference("reader-progress-v2") || "null");
+    if (progress?.article === state.articleKey && Number.isInteger(progress.index) && progress.index >= 0) state.current = progress.index;
+  } catch {}
   if (state.current >= state.chunks.length) state.current = 0;
   renderOutline();
   $("nowReading").textContent = `已准备 ${state.chunks.length} 段文字`;
@@ -102,7 +195,7 @@ function updateClock() {
 }
 
 function saveProgress() {
-  localStorage.setItem("reader-progress", String(state.current));
+  setPreference("reader-progress-v2", JSON.stringify({article: state.articleKey, index: state.current}));
 }
 
 function browserSpeak(chunk, index) {
@@ -118,10 +211,11 @@ function browserSpeak(chunk, index) {
   });
 }
 
-async function fetchEdgeAudio(chunk, index) {
+async function fetchEdgeAudio(chunk, index, signal) {
   const response = await fetch("/api/speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({ input: chunk, voice: $("voiceInput").value, speed: $("speedInput").value })
   });
   if (!response.ok) {
@@ -131,7 +225,6 @@ async function fetchEdgeAudio(chunk, index) {
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
-  state.audioCache.set(index, url);
   return url;
 }
 
@@ -144,18 +237,20 @@ function updateCurrent(index) {
 
 async function playOpenAi(index) {
   const player = $("audioPlayer");
-  let url = state.audioCache.get(index);
-  if (!url) url = await fetchEdgeAudio(state.chunks[index], index);
-  if (!state.running) return;
+  const generation = state.generation;
+  const controller = new AbortController();
+  state.speechAbort = controller;
+  const url = await fetchEdgeAudio(state.chunks[index], index, controller.signal);
+  if (!state.running || generation !== state.generation) { URL.revokeObjectURL(url); return; }
+  if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
+  state.activeObjectUrl = url;
   updateCurrent(index);
   player.src = url;
   player.onended = () => {
-    if (state.running && !state.paused) playNext(index + 1);
+    sampleListening(); flushListening();
+    if (state.running && !state.paused && generation === state.generation) playNext(index + 1);
   };
-  await player.play();
-  if (index + 1 < state.chunks.length && !state.audioCache.has(index + 1)) {
-    fetchEdgeAudio(state.chunks[index + 1], index + 1).catch(() => {});
-  }
+  if (!state.paused) await player.play();
 }
 
 async function playNext(index) {
@@ -165,11 +260,13 @@ async function playNext(index) {
   }
   if (Date.now() >= state.sessionEndsAt) return;
   state.paused = false;
+  const generation = state.generation;
   try {
     if ($("engineInput").value === "browser") await browserSpeak(state.chunks[index], index);
     else await playOpenAi(index);
-    if ($("engineInput").value === "browser" && state.running && !state.paused) await playNext(index + 1);
+    if (generation === state.generation && $("engineInput").value === "browser" && state.running && !state.paused) await playNext(index + 1);
   } catch (error) {
+    if (generation !== state.generation) return;
     stopReading(false);
     setStatus(error.message);
   }
@@ -181,6 +278,9 @@ function startReading() {
   if (state.running) return;
   state.running = true;
   state.paused = false;
+  state.generation++;
+  analytics.started = false; analytics.last = null;
+  void recordVisit();
   state.sessionStartedAt = Date.now();
   state.sessionEndsAt = Date.now() + Number($("durationInput").value) * 60 * 1000;
   $("startButton").disabled = true;
@@ -193,6 +293,7 @@ function startReading() {
 
 function pauseReading() {
   if (!state.running) return;
+  sampleListening(); flushListening(); analytics.last = null;
   state.paused = true;
   if ($("engineInput").value === "browser") window.speechSynthesis.pause();
   else $("audioPlayer").pause();
@@ -204,18 +305,26 @@ function resumeReading() {
   if (!state.running) return;
   state.paused = false;
   if ($("engineInput").value === "browser") window.speechSynthesis.resume();
-  else $("audioPlayer").play();
+  else if ($("audioPlayer").getAttribute("src")) $("audioPlayer").play().catch(() => setStatus("请点击播放器继续播放"));
   $("pauseButton").textContent = "暂停";
   setStatus("正在朗读");
 }
 
 function stopReading(completed = false) {
+  sampleListening(); flushListening(); analytics.last = null;
   state.running = false;
   state.paused = false;
+  state.generation++;
+  state.speechAbort?.abort(); state.speechAbort = null;
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   $("audioPlayer").pause();
+  $("audioPlayer").onended = null;
+  $("audioPlayer").removeAttribute("src");
+  $("audioPlayer").load();
+  if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
+  state.activeObjectUrl = null;
   $("startButton").disabled = false;
   $("pauseButton").disabled = true;
   $("pauseButton").textContent = "暂停";
@@ -224,10 +333,12 @@ function stopReading(completed = false) {
 }
 
 async function readFile(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error("文件太大（上限 20 MB）。");
+  stopReading(false); state.chunks = [];
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
     if (!window.pdfjsLib) throw new Error("PDF 解析库没有加载成功，请检查网络后重试。");
     const data = new Uint8Array(await file.arrayBuffer());
-    const pdf = await window.pdfjsLib.getDocument({ data }).promise;
+    const pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
     const pages = [];
     for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
       const page = await pdf.getPage(pageNo);
@@ -272,7 +383,8 @@ async function fetchWebPage() {
   }
 }
 
-$("articleInput").addEventListener("input", updateStats);
+$("articleInput").addEventListener("input", () => { if (state.running) stopReading(false); state.chunks = []; updateStats(); });
+$("engineInput").addEventListener("change", () => { if (state.running) stopReading(false); });
 $("prepareButton").addEventListener("click", prepare);
 $("startButton").addEventListener("click", startReading);
 $("pauseButton").addEventListener("click", () => state.paused ? resumeReading() : pauseReading());

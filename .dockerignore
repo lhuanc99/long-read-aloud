@@ -1,7 +1,6 @@
-.git
-.gitignore
 .env
+.env.*
+.git
 .venv
 node_modules
-*.log
 .DS_Store
