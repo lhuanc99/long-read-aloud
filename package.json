@@ -1,0 +1,10 @@
+{
+  "name": "long-read-aloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local long-form reading app with custom session duration.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

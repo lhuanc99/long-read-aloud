@@ -1,0 +1,10 @@
+{
+  "name": "长文朗读器",
+  "short_name": "朗读器",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#6856d9",
+  "lang": "zh-CN",
+  "description": "按自定义时长朗读网页和文章"
+}

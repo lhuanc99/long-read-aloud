@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#6856d9" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>长文朗读器</title>
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div>
+          <p class="eyebrow">LONG-FORM READER</p>
+          <h1>长文朗读器</h1>
+          <p class="subtitle">按你设定的时间朗读，不受单次语音对话时长限制。</p>
+        </div>
+        <div class="status-pill" id="statusPill">准备就绪</div>
+      </header>
+
+      <section class="card input-card">
+        <div class="section-title-row">
+          <h2>1. 放入文章</h2>
+          <label class="file-button">
+            上传 TXT / PDF
+            <input id="fileInput" type="file" accept=".txt,.md,.pdf,text/plain,application/pdf" />
+          </label>
+        </div>
+        <div class="url-row">
+          <input id="urlInput" type="url" placeholder="粘贴网页链接，例如 https://example.com/article" />
+          <button class="secondary" id="fetchUrlButton">读取网页正文</button>
+        </div>
+        <p class="url-hint" id="urlHint">支持公开网页；登录后页面和完全依赖 JavaScript 加载的页面可能无法提取。</p>
+        <textarea id="articleInput" placeholder="把文章粘贴到这里，或者点击右上角上传 TXT / PDF……"></textarea>
+        <div class="input-footer">
+          <span id="articleStats">还没有文章</span>
+          <button class="secondary" id="loadDemo">加载示例</button>
+          <button class="primary" id="prepareButton">分析文章</button>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card settings-card">
+          <h2>2. 朗读设置</h2>
+          <div class="form-grid">
+            <label>
+              <span>每次朗读时长（分钟）</span>
+              <input id="durationInput" type="number" min="1" max="240" value="30" />
+            </label>
+            <label>
+              <span>朗读方式</span>
+              <select id="engineInput">
+                <option value="edge">Edge TTS（免费神经语音）</option>
+                <option value="browser">浏览器本地语音（无需 API Key）</option>
+              </select>
+            </label>
+            <label>
+              <span>语速：<strong id="speedValue">1.0×</strong></span>
+              <input id="speedInput" type="range" min="0.5" max="2" step="0.1" value="1" />
+            </label>
+            <label>
+              <span>Edge TTS 声音</span>
+              <select id="voiceInput">
+                <option value="zh-CN-XiaoxiaoNeural">中文女声 Xiaoxiao（自然）</option>
+                <option value="zh-CN-YunxiNeural">中文男声 Yunxi（自然）</option>
+                <option value="zh-CN-XiaoyiNeural">中文女声 Xiaoyi（活泼）</option>
+                <option value="zh-CN-YunjianNeural">中文男声 Yunjian（沉稳）</option>
+                <option value="zh-CN-YunyangNeural">中文男声 Yunyang（正式）</option>
+                <option value="en-US-AriaNeural">英文女声 Aria</option>
+                <option value="en-US-JennyNeural">英文女声 Jenny</option>
+                <option value="en-US-GuyNeural">英文男声 Guy</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">到达设定时间后自动暂停，并记住当前段落。语速可以随时调整。</p>
+        </div>
+
+        <div class="card player-card">
+          <h2>3. 开始朗读</h2>
+          <div class="progress-ring" id="progressRing"><span id="progressPercent">0%</span></div>
+          <div class="now-reading" id="nowReading">请先分析文章</div>
+          <div class="time-row"><span id="elapsedLabel">00:00</span><span id="targetLabel">/ 30:00</span></div>
+          <div class="button-row">
+            <button class="primary large" id="startButton">开始</button>
+            <button class="secondary large" id="pauseButton" disabled>暂停</button>
+            <button class="secondary large" id="stopButton" disabled>结束</button>
+          </div>
+          <audio id="audioPlayer" controls></audio>
+        </div>
+      </section>
+
+      <section class="card outline-card">
+        <div class="section-title-row">
+          <h2>文章进度</h2>
+          <span id="chunkStats">尚未切分</span>
+        </div>
+        <div class="outline" id="outline"></div>
+      </section>
+      <p class="disclosure">提示：Edge TTS 使用在线神经语音服务，听到的是 AI 生成的声音，不是真人录音。</p>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
