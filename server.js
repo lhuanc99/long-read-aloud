@@ -166,12 +166,14 @@ let daily = null;
 async function recordAnalytics(request, response) {
   const body = await readBody(request, 256);
   // Accept only a tiny allowlist of non-identifying values. Never log the request itself.
-  const valid = (body.event === "visit" && typeof body.returning === "boolean" && Object.keys(body).length === 2) ||
+  const valid = (body.event === "page_view" && Object.keys(body).length === 1) ||
+    (body.event === "visit" && typeof body.returning === "boolean" && Object.keys(body).length === 2) ||
     (body.event === "read_start" && Object.keys(body).length === 1) ||
     (body.event === "listen" && Number.isInteger(body.seconds) && body.seconds >= 1 && body.seconds <= 60 && Object.keys(body).length === 2);
   if (!valid) throw new RequestError(400, "统计事件格式不正确。");
   const date = new Date().toISOString().slice(0, 10);
-  if (!daily || daily.date !== date) daily = { date, visits: 0, returning: 0, readStarts: 0, listenSeconds: 0 };
+  if (!daily || daily.date !== date) daily = { date, pageViews: 0, visits: 0, returning: 0, readStarts: 0, listenSeconds: 0 };
+  if (body.event === "page_view") daily.pageViews++;
   if (body.event === "visit") { daily.visits++; if (body.returning) daily.returning++; }
   if (body.event === "read_start") daily.readStarts++;
   if (body.event === "listen") daily.listenSeconds += body.seconds;

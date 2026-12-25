@@ -22,6 +22,38 @@ function getPreference(key) {
 function setPreference(key, value) {
   try { localStorage.setItem(key, value); } catch {}
 }
+// Basic page counting has no persistent visitor ID. Respect an existing opt-out
+// and browser privacy signals when no separate choice has been made.
+const pagePreference = getPreference("reader-page-count");
+const privacySignal = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1" || window.doNotTrack === "1";
+const pageCount = {
+  enabled: pagePreference === "yes" || (pagePreference !== "no" && getPreference("reader-statistics") !== "no" && !privacySignal),
+  sent: false,
+  pending: false
+};
+async function recordPageView() {
+  if (!pageCount.enabled || pageCount.sent || pageCount.pending || document.visibilityState === "hidden" || document.prerendering) return;
+  pageCount.pending = true;
+  try {
+    const response = await fetch("/api/analytics", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "page_view" }), credentials: "omit", referrerPolicy: "no-referrer", keepalive: true
+    });
+    if (response.ok) pageCount.sent = true;
+  } catch {
+    // Statistics must never prevent normal reading.
+  } finally { pageCount.pending = false; }
+}
+$("pageCountOptIn").checked = pageCount.enabled;
+$("pageCountOptIn").addEventListener("change", event => {
+  pageCount.enabled = event.target.checked;
+  setPreference("reader-page-count", pageCount.enabled ? "yes" : "no");
+  if (pageCount.enabled) void recordPageView();
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void recordPageView(); });
+document.addEventListener("prerenderingchange", () => { void recordPageView(); });
+void recordPageView();
+
 const analytics = { enabled: getPreference("reader-statistics") === "yes", visitPending: false, visitDay: "", started: false, seconds: 0, last: null };
 function sendStatistic(body) {
   if (!analytics.enabled) return Promise.resolve(false);

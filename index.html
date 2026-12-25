@@ -102,8 +102,10 @@
       </section>
       <section class="card privacy-card">
         <h2>隐私与使用说明</h2>
-        <label class="analytics-choice"><input type="checkbox" id="analyticsOptIn" /> 自愿提供匿名使用统计，帮助改进朗读器</label>
-        <p class="hint">默认关闭，可随时取消。开启后仅统计每日浏览、回访、开始朗读次数和估算播放时长；不发送文章、网页地址、账号、设备标识或 IP 地址作为统计数据。浏览器本地记住选择及上次统计日期（朗读进度也仅保存在本机），平台基础访问日志可能独立记录网络信息。</p>
+        <label class="analytics-choice"><input type="checkbox" id="pageCountOptIn" /> 匿名访问次数统计（默认开启，可关闭）</label>
+        <p class="hint">每次打开页面记录一次访问事件，不使用访客标识或追踪 Cookie，刷新会重新计数。尊重之前的统计拒绝选择；在未另行设置时遵从浏览器的隐私信号。</p>
+        <label class="analytics-choice"><input type="checkbox" id="analyticsOptIn" /> 自愿提供更多匿名使用统计</label>
+        <p class="hint">详细统计默认关闭，可随时取消。开启后额外统计每日浏览、回访、开始朗读次数和估算播放时长。两类统计均不发送文章、网页地址、账号、设备标识或 IP 地址作为统计数据。浏览器本地记住选择；仅在开启详细统计时记录上次统计日期（朗读进度也仅保存在本机）。平台基础访问日志可能独立记录网络信息。</p>
         <p class="hint">网页提取需要将链接发送至服务器；在线朗读会把每段文字发送给 Edge 在线语音服务。请勿输入密码、私密文件或含访问令牌的链接，只使用有权阅读的内容。语音为 AI 合成，服务可能限流或暂时中断。</p>
       </section>
     </main>
