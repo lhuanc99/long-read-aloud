@@ -11,7 +11,12 @@ const state = {
   articleKey: "",
   activeObjectUrl: null,
   generation: 0,
-  speechAbort: null
+  speechAbort: null,
+  audioCache: new Map(),
+  round: 0,
+  roundLimit: 1,
+  pendingIndex: null,
+  timerPaused: false
 };
 
 const demoText = `阅读是一种主动探索。每天留出一小段时间，把注意力放在自己感兴趣的问题上，也是一种积累知识的方法。\n\n你可以在散步、通勤或休息时听一篇文章，随时暂停，再继续听。\n\n这段示例文字用于测试分段、进度和连续朗读功能。你可以替换成自己的文章。`;
@@ -21,6 +26,19 @@ function getPreference(key) {
 }
 function setPreference(key, value) {
   try { localStorage.setItem(key, value); } catch {}
+}
+const playbackModes = new Set(["1", "2", "3", "5", "10", "infinite"]);
+const savedPlaybackMode = getPreference("reader-playback-mode");
+$("playbackMode").value = playbackModes.has(savedPlaybackMode) ? savedPlaybackMode : "1";
+$("playbackMode").addEventListener("change", () => {
+  setPreference("reader-playback-mode", $("playbackMode").value);
+  state.round = 0;
+  renderRound();
+});
+function renderRound() {
+  $("roundLabel").textContent = state.round
+    ? `第${state.round}/${state.roundLimit === Infinity ? "∞" : state.roundLimit}轮`
+    : "";
 }
 // Basic page counting has no persistent visitor ID. Respect an existing opt-out
 // and browser privacy signals when no separate choice has been made.
@@ -186,10 +204,14 @@ function prepare() {
     return;
   }
   state.chunks = splitArticle(text);
+  state.round = 0;
+  renderRound();
   // Keep a local-only fingerprint to avoid using another article's progress.
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  state.articleKey = text.length + ":" + (hash >>> 0).toString(16);
+  const articleKey = text.length + ":" + (hash >>> 0).toString(16);
+  if (state.articleKey !== articleKey) state.audioCache.clear();
+  state.articleKey = articleKey;
   state.current = 0;
   try {
     const progress = JSON.parse(getPreference("reader-progress-v2") || "null");
@@ -217,20 +239,18 @@ function updateProgress(elapsed = 0) {
 }
 
 function updateClock() {
-  if (!state.running) return;
-  const elapsed = Math.floor((Date.now() - state.sessionStartedAt) / 1000);
+  if (!state.running || state.timerPaused) return;
+  const now = Date.now();
+  const elapsed = Math.floor((Math.min(now, state.sessionEndsAt) - state.sessionStartedAt) / 1000);
   updateProgress(elapsed);
-  if (Date.now() >= state.sessionEndsAt) {
-    stopReading(true);
-    setStatus("本次朗读完成");
-  }
+  if (now >= state.sessionEndsAt) pauseReading(true);
 }
 
 function saveProgress() {
   setPreference("reader-progress-v2", JSON.stringify({article: state.articleKey, index: state.current}));
 }
 
-function browserSpeak(chunk, index) {
+function browserSpeak(chunk, index, generation) {
   return new Promise((resolve, reject) => {
     if (!("speechSynthesis" in window)) return reject(new Error("当前浏览器不支持本地语音。"));
     const utterance = new SpeechSynthesisUtterance(chunk);
@@ -238,26 +258,31 @@ function browserSpeak(chunk, index) {
     utterance.rate = Number($("speedInput").value);
     utterance.onend = resolve;
     utterance.onerror = (event) => reject(new Error(event.error || "浏览器语音播放失败"));
-    utterance.onstart = () => updateCurrent(index);
+    utterance.onstart = () => {
+      if (state.running && generation === state.generation) {
+        updateCurrent(index);
+        updateClock();
+        if (state.paused) window.speechSynthesis.pause();
+      }
+    };
+    if (window.speechSynthesis.paused && !state.paused) window.speechSynthesis.resume();
     window.speechSynthesis.speak(utterance);
   });
 }
 
-async function fetchEdgeAudio(chunk, index, signal) {
+async function fetchEdgeAudio(chunk, voice, speed, signal) {
   const response = await fetch("/api/speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal,
-    body: JSON.stringify({ input: chunk, voice: $("voiceInput").value, speed: $("speedInput").value })
+    body: JSON.stringify({ input: chunk, voice, speed })
   });
   if (!response.ok) {
     let message = "Edge TTS 语音生成失败";
     try { message = (await response.json()).error || message; } catch {}
     throw new Error(message);
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  return url;
+  return response.blob();
 }
 
 function updateCurrent(index) {
@@ -267,36 +292,87 @@ function updateCurrent(index) {
   $("nowReading").textContent = `第 ${index + 1} 段 / 共 ${state.chunks.length} 段`;
 }
 
-async function playOpenAi(index) {
+function clearPlayer() {
   const player = $("audioPlayer");
-  const generation = state.generation;
-  const controller = new AbortController();
-  state.speechAbort = controller;
-  const url = await fetchEdgeAudio(state.chunks[index], index, controller.signal);
-  if (!state.running || generation !== state.generation) { URL.revokeObjectURL(url); return; }
+  player.onended = null;
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
   if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
+  state.activeObjectUrl = null;
+}
+
+async function playEdge(index, generation) {
+  const player = $("audioPlayer");
+  // Cache the generated bytes, not a playing object's URL. Each segment keeps
+  // its latest voice/speed version; old URLs can safely be released on advance.
+  const chunk = state.chunks[index];
+  const voice = $("voiceInput").value;
+  const speed = $("speedInput").value;
+  const cached = state.audioCache.get(index);
+  clearPlayer();
+  let blob;
+  if (cached?.chunk === chunk && cached.voice === voice && cached.speed === speed) {
+    blob = cached.blob;
+  } else {
+    const controller = new AbortController();
+    state.speechAbort = controller;
+    try { blob = await fetchEdgeAudio(chunk, voice, speed, controller.signal); }
+    finally { if (state.speechAbort === controller) state.speechAbort = null; }
+    if (!state.running || generation !== state.generation) return;
+    state.audioCache.set(index, { chunk, voice, speed, blob });
+  }
+  if (!state.running || generation !== state.generation) return;
+  const url = URL.createObjectURL(blob);
   state.activeObjectUrl = url;
   updateCurrent(index);
   player.src = url;
   player.onended = () => {
+    if (!state.running || generation !== state.generation || state.activeObjectUrl !== url) return;
+    player.onended = null;
     sampleListening(); flushListening();
-    if (state.running && !state.paused && generation === state.generation) playNext(index + 1);
+    void playNext(index + 1);
   };
-  if (!state.paused) await player.play();
+  updateClock();
+  if (!state.paused) await playAudio(generation, url);
+}
+
+async function playAudio(generation, url) {
+  try { await $("audioPlayer").play(); }
+  catch (error) {
+    if (!state.running || generation !== state.generation || state.activeObjectUrl !== url || state.paused) return;
+    // Some mobile browsers require another explicit gesture after loading audio.
+    if (error.name === "NotAllowedError") {
+      pauseReading();
+      setStatus("请点击继续播放");
+    } else throw error;
+  }
 }
 
 async function playNext(index) {
-  if (!state.running || index >= state.chunks.length) {
-    if (index >= state.chunks.length) stopReading(true);
-    return;
+  if (!state.running) return;
+  // The timer wins even when audio ends exactly at an article boundary.
+  updateClock();
+  if (state.paused) { state.pendingIndex = index; return; }
+  state.pendingIndex = null;
+  if (index >= state.chunks.length) {
+    if (state.round >= state.roundLimit) {
+      stopReading(true);
+      state.current = 0;
+      saveProgress();
+      setStatus("朗读完成");
+      return;
+    }
+    state.round++;
+    renderRound();
+    index = 0;
   }
-  if (Date.now() >= state.sessionEndsAt) return;
-  state.paused = false;
   const generation = state.generation;
   try {
-    if ($("engineInput").value === "browser") await browserSpeak(state.chunks[index], index);
-    else await playOpenAi(index);
-    if (generation === state.generation && $("engineInput").value === "browser" && state.running && !state.paused) await playNext(index + 1);
+    if ($("engineInput").value === "browser") {
+      await browserSpeak(state.chunks[index], index, generation);
+      if (generation === state.generation && state.running) void playNext(index + 1);
+    } else await playEdge(index, generation);
   } catch (error) {
     if (generation !== state.generation) return;
     stopReading(false);
@@ -304,69 +380,100 @@ async function playNext(index) {
   }
 }
 
+function startSessionClock() {
+  state.sessionStartedAt = Date.now();
+  state.sessionEndsAt = state.sessionStartedAt + Number($("durationInput").value) * 60 * 1000;
+  state.timerPaused = false;
+  updateProgress(0);
+  state.timer = setInterval(updateClock, 500);
+}
+
 function startReading() {
   if (!state.chunks.length) prepare();
-  if (!state.chunks.length) return;
-  if (state.running) return;
+  if (!state.chunks.length || state.running) return;
   state.running = true;
   state.paused = false;
   state.generation++;
+  state.pendingIndex = null;
+  const mode = $("playbackMode").value;
+  state.roundLimit = mode === "infinite" ? Infinity : Number(mode);
+  state.round = 1;
+  renderRound();
+  // Preserve saved paragraph resume for single play. A new loop always starts
+  // from the first paragraph so every counted round is a complete article.
+  if (state.roundLimit !== 1) state.current = 0;
   analytics.started = false; analytics.last = null;
   void recordVisit();
-  state.sessionStartedAt = Date.now();
-  state.sessionEndsAt = Date.now() + Number($("durationInput").value) * 60 * 1000;
+  startSessionClock();
   $("startButton").disabled = true;
   $("pauseButton").disabled = false;
   $("stopButton").disabled = false;
+  $("playbackMode").disabled = true;
   setStatus("正在朗读");
-  state.timer = setInterval(updateClock, 500);
-  playNext(state.current);
+  void playNext(state.current);
 }
 
-function pauseReading() {
+function pauseReading(timed = false) {
   if (!state.running) return;
   sampleListening(); flushListening(); analytics.last = null;
   state.paused = true;
+  if (timed) {
+    state.timerPaused = true;
+    clearInterval(state.timer);
+    state.timer = null;
+  }
   if ($("engineInput").value === "browser") window.speechSynthesis.pause();
   else $("audioPlayer").pause();
   $("pauseButton").textContent = "继续";
-  setStatus("已暂停");
+  setStatus(timed ? "定时结束，已暂停" : "已暂停");
 }
 
 function resumeReading() {
-  if (!state.running) return;
+  if (!state.running || !state.paused) return;
+  updateClock();
+  if (state.timerPaused) startSessionClock();
   state.paused = false;
-  if ($("engineInput").value === "browser") window.speechSynthesis.resume();
-  else if ($("audioPlayer").getAttribute("src")) $("audioPlayer").play().catch(() => setStatus("请点击播放器继续播放"));
   $("pauseButton").textContent = "暂停";
   setStatus("正在朗读");
+  if (state.pendingIndex !== null) {
+    const index = state.pendingIndex;
+    state.pendingIndex = null;
+    if ($("engineInput").value === "browser") window.speechSynthesis.resume();
+    void playNext(index);
+  } else if ($("engineInput").value === "browser") window.speechSynthesis.resume();
+  else if (state.activeObjectUrl) {
+    const generation = state.generation;
+    void playAudio(generation, state.activeObjectUrl).catch(error => {
+      if (generation === state.generation) { stopReading(false); setStatus(error.message); }
+    });
+  }
+  // With an in-flight audio request, its single existing continuation will
+  // start playback when ready; resume must not issue another request.
 }
 
 function stopReading(completed = false) {
   sampleListening(); flushListening(); analytics.last = null;
   state.running = false;
   state.paused = false;
+  state.timerPaused = false;
+  state.pendingIndex = null;
   state.generation++;
   state.speechAbort?.abort(); state.speechAbort = null;
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  $("audioPlayer").pause();
-  $("audioPlayer").onended = null;
-  $("audioPlayer").removeAttribute("src");
-  $("audioPlayer").load();
-  if (state.activeObjectUrl) URL.revokeObjectURL(state.activeObjectUrl);
-  state.activeObjectUrl = null;
+  clearPlayer();
   $("startButton").disabled = false;
   $("pauseButton").disabled = true;
   $("pauseButton").textContent = "暂停";
   $("stopButton").disabled = true;
-  if (completed) updateProgress(Number($("durationInput").value) * 60);
+  $("playbackMode").disabled = false;
+  if (completed) updateProgress(Math.floor((Math.min(Date.now(), state.sessionEndsAt) - state.sessionStartedAt) / 1000));
 }
 
 async function readFile(file) {
   if (file.size > 20 * 1024 * 1024) throw new Error("文件太大（上限 20 MB）。");
-  stopReading(false); state.chunks = [];
+  stopReading(false); state.chunks = []; state.audioCache.clear(); state.round = 0; renderRound();
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
     if (!window.pdfjsLib) throw new Error("PDF 解析库没有加载成功，请检查网络后重试。");
     const data = new Uint8Array(await file.arrayBuffer());
@@ -415,8 +522,15 @@ async function fetchWebPage() {
   }
 }
 
-$("articleInput").addEventListener("input", () => { if (state.running) stopReading(false); state.chunks = []; updateStats(); });
+$("articleInput").addEventListener("input", () => { if (state.running) stopReading(false); state.chunks = []; state.audioCache.clear(); state.round = 0; renderRound(); updateStats(); });
 $("engineInput").addEventListener("change", () => { if (state.running) stopReading(false); });
+// The native audio control must not bypass the explicit timed/manual pause.
+$("audioPlayer").addEventListener("play", () => {
+  updateClock();
+  if (!state.running || state.paused) $("audioPlayer").pause();
+});
+$("audioPlayer").addEventListener("timeupdate", updateClock);
+document.addEventListener("visibilitychange", updateClock);
 $("prepareButton").addEventListener("click", prepare);
 $("startButton").addEventListener("click", startReading);
 $("pauseButton").addEventListener("click", () => state.paused ? resumeReading() : pauseReading());

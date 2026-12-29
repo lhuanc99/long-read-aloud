@@ -76,13 +76,25 @@
               </select>
             </label>
           </div>
-          <p class="hint">到达设定时间后自动暂停，重新放入相同文章时可从上次段落继续。语速调整在下一段生效。</p>
+          <p class="hint">到达设定时间后自动暂停，点击继续可开启下一次计时。单次播放可从上次段落继续；语速调整在下一段生效。</p>
         </div>
 
         <div class="card player-card">
           <h2>3. 开始朗读</h2>
+          <label class="playback-mode">
+            <span>播放模式</span>
+            <select id="playbackMode">
+              <option value="1">单次播放</option>
+              <option value="2">循环 2 次</option>
+              <option value="3">循环 3 次</option>
+              <option value="5">循环 5 次</option>
+              <option value="10">循环 10 次</option>
+              <option value="infinite">无限循环</option>
+            </select>
+          </label>
           <div class="progress-ring" id="progressRing"><span id="progressPercent">0%</span></div>
           <div class="now-reading" id="nowReading">请先分析文章</div>
+          <div class="round-label" id="roundLabel" aria-live="polite"></div>
           <div class="time-row"><span id="elapsedLabel">00:00</span><span id="targetLabel">/ 30:00</span></div>
           <div class="button-row">
             <button class="primary large" id="startButton">开始</button>

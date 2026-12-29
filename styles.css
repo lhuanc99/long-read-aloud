@@ -48,6 +48,9 @@ input[type="range"] { accent-color: var(--purple); padding: 8px 0; }
 .hint, .disclosure { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .player-card { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .player-card h2 { align-self: flex-start; }
+.playback-mode { width: 100%; text-align: left; margin-bottom: 12px; }
+.round-label { color: var(--purple); font-size: 13px; font-weight: 600; margin-top: 4px; }
+.round-label:empty { display: none; }
 .progress-ring { width: 140px; height: 140px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--purple) 0deg, #ececf5 0deg); margin: 6px 0 16px; position: relative; }
 .progress-ring::after { content: ""; width: 112px; height: 112px; border-radius: 50%; background: white; position: absolute; }
 .progress-ring span { position: relative; z-index: 1; font-weight: 700; font-size: 21px; }
@@ -72,6 +75,7 @@ audio { width: 100%; margin-top: 18px; height: 38px; }
   .input-footer > span { flex-basis: 100%; }
   .url-row { display: block; }
   .url-row button { width: 100%; margin-top: 8px; }
+  .button-row { flex-wrap: wrap; justify-content: center; }
 }
 
 .privacy-card { margin-top: 16px; }
