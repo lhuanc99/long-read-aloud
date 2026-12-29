@@ -61,3 +61,17 @@ Edge TTS 请求被封装在 `server.js` 的 `/api/speech` 中。它通过项目�
 ## 播放回归测试
 
 `node --test playback.test.js safety.test.js` 使用模拟媒体、时钟和网络验证所有循环模式、暂停恢复、计时、取消和缓存，不消耗线上 TTS 请求。
+
+## MP3 导出（开发阶段，暂不收费）
+
+- 网站播放器下方显示 MP3 下载预告。Render/生产环境只展示入口，不显示试算价格、不接受生成任务，也不调用 Azure。内部试算保留在开发测试中，最终定价仍未确认。
+- 导出读取当前文章全文、所选声音与语速，不受在线朗读的进度、循环次数或定时限制。独立分段调用正式 Azure Speech TTS，再由 FFmpeg 合并为单个 MP3。不读取或出售 Edge TTS 缓存。
+- 使用 Azure 正式**付费层**资源（确认商用许可）后才能启用内部测试。只在本机 `.env` 中保存以下值，不要提交到仓库或上传至 Render；Render/生产环境拒绝开启内部测试：
+  - `MP3_EXPORT_MODE=private-test`
+  - `AZURE_SPEECH_PAID_TIER_CONFIRMED=yes`
+  - `AZURE_SPEECH_REGION`、`AZURE_SPEECH_KEY`
+  - `MP3_EXPORT_TEST_TOKEN`（至少 32 个随机字符，不含空格）
+  - `FFMPEG_PATH`（可选，本机 FFmpeg 路径；Docker 已安装 FFmpeg）
+- 测试模式要求输入独立的测试口令并确认文字使用权。未开启或没有正确口令时，后端拒绝合成和下载；开启测试不是开启付费。所选文章发送给 Azure 进行合成；测试结果仅在该服务器临时保存一小时，同配置相同文章可复用结果。每次最多 30,000 字、同一时刻最多一个生成任务、测试每日最多 60,000 字，服务进程重启会清空内存任务状态。
+- 正式收费前必须加入支付平台服务端验签、订单去重与归属校验、持久订单数据库和受控文件存储，并根据实际 Azure 成本、支付费率及相关许可确认定价与退款规则。不得将测试口令作为公开下载授权。
+- 测试：`node --test mp3-export.test.js playback.test.js safety.test.js`。安装 FFmpeg 或指定 `FFMPEG_PATH` 后会同时验证真实 MP3 合并，其他测试使用模拟语音接口，不消耗付费额度。

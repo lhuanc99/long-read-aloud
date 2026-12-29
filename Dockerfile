@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 python3-venv \
+  && apt-get install -y --no-install-recommends python3 python3-venv ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json ./

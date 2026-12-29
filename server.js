@@ -1,7 +1,9 @@
 import http from "node:http";
 import { RequestError, fetchPublicPage } from "./safety.js";
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { createMp3Manager, readExportConfig, MP3_MIME } from "./mp3-export.js";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +25,8 @@ try {
 } catch {
   // .env is optional; environment variables still work.
 }
+
+const mp3 = createMp3Manager(readExportConfig(process.env));
 
 function decodeHtmlEntities(text) {
   const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -102,7 +106,8 @@ async function readBody(request, limit) {
 const limits = {
   speech: { max: 120, parallel: 4, count: 0, active: 0, since: 0 },
   page: { max: 60, parallel: 4, count: 0, active: 0, since: 0 },
-  analytics: { max: 600, parallel: 20, count: 0, active: 0, since: 0 }
+  analytics: { max: 600, parallel: 20, count: 0, active: 0, since: 0 },
+  mp3: { max: 30, parallel: 2, count: 0, active: 0, since: 0 }
 };
 async function limited(key, response, action) {
   const entry = limits[key];
@@ -183,7 +188,7 @@ async function recordAnalytics(request, response) {
   response.writeHead(204, { "Cache-Control": "no-store" }); response.end();
 }
 
-const staticFiles = new Set(["/index.html", "/app.js", "/styles.css", "/manifest.json"]);
+const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/styles.css", "/manifest.json"]);
 async function serveStatic(request, response) {
   const pathname = request.url.split("?")[0];
   const requested = pathname === "/" ? "/index.html" : pathname;
@@ -208,11 +213,27 @@ const server = http.createServer({ requestTimeout: 30000, headersTimeout: 10000,
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://cdnjs.cloudflare.com; worker-src 'self' blob:; media-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   try {
+    if (request.method === "GET" && request.url === "/api/mp3/config") return json(response, 200, mp3.publicConfig());
+    if (request.method === "GET") {
+      const match = request.url.match(/^\/api\/mp3\/jobs\/([a-f0-9-]{36})(\/file)?$/);
+      if (match) {
+        if (!match[2]) return json(response, 200, mp3.status(match[1], request.headers.authorization));
+        const file = mp3.download(match[1], request.headers.authorization);
+        response.writeHead(200, { "Content-Type": MP3_MIME, "Content-Length": file.bytes,
+          "Content-Disposition": "attachment; filename=long-read-aloud.mp3", "Cache-Control": "no-store" });
+        await pipeline(createReadStream(file.path), response);
+        return;
+      }
+    }
     if (request.method === "POST") {
       if (request.headers["sec-fetch-site"] === "cross-site" ||
           (request.headers.origin && !["http://" + request.headers.host, "https://" + request.headers.host].includes(request.headers.origin))) {
         throw new RequestError(403, "不允许跨站请求。");
       }
+      if (request.url === "/api/mp3/jobs") return await limited("mp3", response, async () => {
+        const body = await readBody(request, 400 * 1024);
+        json(response, 202, await mp3.start(body, request.headers.authorization));
+      });
       if (request.url === "/api/speech") return await limited("speech", response, () => createSpeech(request, response));
       if (request.url === "/api/fetch-url") return await limited("page", response, () => fetchWebPage(request, response));
       if (request.url === "/api/analytics") return await limited("analytics", response, () => recordAnalytics(request, response));
