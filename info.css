@@ -1,0 +1,26 @@
+/* Scoped informational pages; reader layout and playback remain unchanged. */
+.site-footer { margin: 26px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.7; text-align: center; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; }
+.site-footer p { margin: 10px 0 0; overflow-wrap: anywhere; }
+.site-footer a, .info-document a, .info-back { color: var(--purple); text-underline-offset: 3px; }
+.info-shell { width: min(800px, calc(100% - 32px)); margin: 36px auto 60px; }
+.info-back { display: inline-block; font-size: 14px; margin-bottom: 24px; }
+.info-header { margin-bottom: 22px; }
+.info-header h1 { font-size: clamp(28px, 5vw, 40px); letter-spacing: -.04em; }
+.info-header p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.info-document { padding: clamp(20px, 5vw, 40px); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
+.info-document h2 { font-size: 19px; margin: 28px 0 10px; line-height: 1.4; }
+.info-document h2:first-child { margin-top: 0; }
+.info-document p { margin: 10px 0; }
+.info-document li { margin: 8px 0; }
+.info-document ul, .info-document ol { padding-left: 23px; }
+.info-plan { background: var(--purple-soft); border-radius: 16px; padding: 20px; margin-bottom: 26px; }
+.info-price { font-size: 36px; color: var(--purple); font-weight: 700; line-height: 1.25; }
+.info-price span { font-size: 14px; color: var(--muted); font-weight: 400; }
+.info-document .info-cta { display: inline-block; padding: 9px 15px; border-radius: 10px; background: var(--purple); color: white; text-decoration: none; }
+.info-table-wrap { overflow-x: auto; }
+.info-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.info-table th, .info-table td { text-align: left; padding: 11px 8px; border-bottom: 1px solid var(--line); }
+.info-table th { color: var(--muted); font-weight: 600; }
+.info-table td:last-child { font-weight: 600; color: var(--purple); white-space: nowrap; }
+@media (max-width: 480px) { .info-shell { margin-top: 22px; } .site-footer nav { gap: 7px 15px; } }
