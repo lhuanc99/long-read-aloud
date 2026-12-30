@@ -13,7 +13,7 @@ const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const TOKEN=/^[a-f0-9]{64}$/;
 const QUOTE=30*60_000, RETENTION=24*3600_000, MAX_ATTEMPTS=3;
 export const LIVE_SCHEMA='reader_alipay_live';
-export const LIVE_MAX_ORDERS=10,LIVE_DAILY_ORDERS=3,LIVE_DOWNLOADS=5;
+export const LIVE_DOWNLOADS=5;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const problem=(status,message)=>new RequestError(status,message);
 export function orderSchemaName(schema){
@@ -67,11 +67,9 @@ export async function createPostgresOrderStore(config,key,{schema='reader_alipay
   const one=async(client,sql,args=[]) => (await client.query(sql,args)).rows[0];
   const speechUsed=async client=>(await one(client,`SELECT COALESCE(SUM(attempts),0)::integer AS used FROM ${o}`))?.used;
   const get=(client,id)=>one(client,`SELECT * FROM ${o} WHERE id=$1`,[id]);
-  async function assertLiveCapacity(client){
+  async function assertLiveFulfillmentHealthy(client){
     if(!live)return;
     const unresolved=await one(client,`SELECT COUNT(*)::integer AS count FROM ${o} WHERE payment='paid' AND fulfillment IN ('failed','expired') AND ready_at IS NULL AND refunded=false`);if(unresolved?.count!==0)throw problem(503,'有待处理的付费订单，暂不接收新付款。');
-    const reserved=await one(client,`SELECT COUNT(*)::integer AS total,COUNT(*) FILTER(WHERE reserved_at>=$1)::integer AS recent FROM ${c}`,[now()-RETENTION]);
-    if(!Number.isInteger(reserved?.total)||!Number.isInteger(reserved?.recent)||reserved.total>=LIVE_MAX_ORDERS||reserved.recent>=LIVE_DAILY_ORDERS)throw problem(429,'试运营名额暂满，暂不接收新付款。');
   }
   const sessionFor=(client,id)=>one(client,`SELECT * FROM ${c} WHERE order_id=$1`,[id]);
   async function requireOrder(client,id,token){
@@ -85,11 +83,11 @@ export async function createPostgresOrderStore(config,key,{schema='reader_alipay
     const fingerprint=createHmac('sha256',key).update(JSON.stringify([input.text,input.voice,input.speed])).digest('hex');
     return tx(async client=>{if(await get(client,body.id)){const row=await requireOrder(client,body.id,token);if(row.fingerprint!==fingerprint||row.amount_cents!==input.priceCents)throw problem(409,'订单已绑定其他文章，请新建订单。');return view(row);}
       if(speech){const used=await speechUsed(client);if(!Number.isInteger(used)||used>=SPEECH_MAX_REQUESTS)throw problem(409,'真实语音测试额度已用完。');}
-      if(live){await assertLiveCapacity(client);const recent=await one(client,`SELECT COUNT(*)::integer AS count FROM ${o} WHERE created_at>=$1`,[now()-3600_000]);if(!Number.isInteger(recent?.count)||recent.count>=60)throw problem(429,'订单请求过多，稍后再试。');}
+      if(live){await assertLiveFulfillmentHealthy(client);const recent=await one(client,`SELECT COUNT(*)::integer AS count FROM ${o} WHERE created_at>=$1`,[now()-3600_000]);if(!Number.isInteger(recent?.count)||recent.count>=60)throw problem(429,'订单请求过多，稍后再试。');}
       const time=now();return view(await one(client,`INSERT INTO ${o}(id,token_hash,fingerprint,provider,amount_cents,currency,chars,voice,speed,text_cipher,total,created_at,quote_expires) VALUES($1,$2,$3,'alipay',$4,'CNY',$5,$6,$7,$8,$9,$10,$11) RETURNING *`,[body.id,hash(token),fingerprint,input.priceCents,input.chars,input.voice,input.speed,seal(input.text,key,body.id),input.chunks.length,time,time+QUOTE]));});
   }
   async function status(id,token){return tx(async client=>{const row=await requireOrder(client,id,token),session=await sessionFor(client,id);const v=view(row);if(!session)return v;const state=session.state==='ready'&&session.expires_at<=now()?'expired':session.state;return {...v,checkoutState:state,checkoutUrl:state==='ready'&&row.payment==='pending'?session.checkout_url:null};});}
-  async function beginCheckout(id,token,product){return tx(async client=>{const row=await requireOrder(client,id,token);if(row.payment!=='pending'||row.quote_expires<=now())throw problem(409,'订单不能创建收银台。');const session=await sessionFor(client,id);if(session)return {created:false,session};if(speech){const used=await speechUsed(client);if(!Number.isInteger(used)||used>=SPEECH_MAX_REQUESTS)throw problem(409,'真实语音测试额度已用完。');}await assertLiveCapacity(client);return {created:true,session:await one(client,live?`INSERT INTO ${c}(order_id,product,nonce,state,reserved_at) VALUES($1,$2,$3,'creating',$4) RETURNING *`:`INSERT INTO ${c}(order_id,product,nonce,state) VALUES($1,$2,$3,'creating') RETURNING *`,[id,product,randomBytes(32).toString('hex'),...(live?[now()]:[])])};});}
+  async function beginCheckout(id,token,product){return tx(async client=>{const row=await requireOrder(client,id,token);if(row.payment!=='pending'||row.quote_expires<=now())throw problem(409,'订单不能创建收银台。');const session=await sessionFor(client,id);if(session)return {created:false,session};if(speech){const used=await speechUsed(client);if(!Number.isInteger(used)||used>=SPEECH_MAX_REQUESTS)throw problem(409,'真实语音测试额度已用完。');}await assertLiveFulfillmentHealthy(client);return {created:true,session:await one(client,live?`INSERT INTO ${c}(order_id,product,nonce,state,reserved_at) VALUES($1,$2,$3,'creating',$4) RETURNING *`:`INSERT INTO ${c}(order_id,product,nonce,state) VALUES($1,$2,$3,'creating') RETURNING *`,[id,product,randomBytes(32).toString('hex'),...(live?[now()]:[])])};});}
   async function finishCheckout(id,result){return tx(async client=>{const r=await client.query(`UPDATE ${c} SET state='ready',session_id=$2,checkout_url=$3,expires_at=$4 WHERE order_id=$1 AND state='creating'`,[id,result.id,result.url,result.expiresAt]);if(r.rowCount!==1)throw Error('Checkout not reserved');});}
   async function failCheckout(id){return tx(client=>client.query(`UPDATE ${c} SET state='failed' WHERE order_id=$1 AND state='creating'`,[id]));}
   async function paymentBinding(id){if(!ID.test(id||''))return null;return tx(async client=>{const row=await get(client,id),session=await sessionFor(client,id);if(!row||!session)return null;return {id,provider:row.provider,payment:row.payment,amountCents:row.amount_cents,currency:row.currency,product:session.product,nonce:session.nonce,sessionState:session.state,...(live?{transactionId:row.transaction_id,refunded:row.refunded}: {})};});}

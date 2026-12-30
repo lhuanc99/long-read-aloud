@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createDatabaseClient} from '../supabase-local/connection.mjs';
-import {createPostgresOrderStore,LIVE_SCHEMA,LIVE_MAX_ORDERS,LIVE_DAILY_ORDERS,LIVE_DOWNLOADS} from '../supabase-local/order-store.mjs';
+import {createPostgresOrderStore,LIVE_SCHEMA,LIVE_DOWNLOADS} from '../supabase-local/order-store.mjs';
 import {createStorage,verifyPrivateBucket,LIVE_BUCKET} from '../supabase-local/storage.mjs';
 import {validateExport,mergeMp3,synthesizeAzure} from '../mp3-export.js';
 import {LIVE_TIERS,MAX_AUDIO_BYTES,POLICY_VERSION,validateBilling,validateLiveInput,ID,TOKEN,problem} from './validate.mjs';
@@ -24,7 +24,7 @@ export async function createLiveOrders(config,{store,storage,guard=()=>{},health
   const workRoot=await fs.mkdtemp(path.join(os.tmpdir(),'reader-live-'));
   const allowed=()=>{if(closed)throw problem(503,'订单服务维护中。');guard();};
   const accepting=()=>!closed&&healthy()&&!failed&&config.acceptNew===true;
-  function publicConfig(){return {enabled:!closed&&healthy(),acceptNew:accepting(),mode:'alipay-live',tiers:LIVE_TIERS,maxChars:LIVE_TIERS.at(-1).maxChars,policyVersion:POLICY_VERSION,downloadHours:24,maxDownloads:LIVE_DOWNLOADS,pilotMax:LIVE_MAX_ORDERS,dailyMax:LIVE_DAILY_ORDERS};}
+  function publicConfig(){return {enabled:!closed&&healthy(),acceptNew:accepting(),mode:'alipay-live',tiers:LIVE_TIERS,maxChars:LIVE_TIERS.at(-1).maxChars,policyVersion:POLICY_VERSION,downloadHours:24,maxDownloads:LIVE_DOWNLOADS};}
   async function cleanup(){allowed();await store.cleanupExpired();for(const {id,manifest} of await store.pendingAudioCleanup()){allowed();try{await storage.deleteFile(manifest);await storage.assertDeleted(manifest);allowed();await store.clearCleanedAudio(id,manifest);}catch{failed=true;log.warn('LIVE audio cleanup needs operator review');}}}
   async function run(id){let dir;
     try{

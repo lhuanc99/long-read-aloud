@@ -19,7 +19,7 @@ function fixture({fail=false}={}){
 }
 test('locked order does not synthesize; paid order becomes ready only after durable readback',async()=>{
  const f=fixture(),orders=await createLiveOrders(f.config,f.deps);
- try{await orders.create(input,token);await orders.kick();assert.equal(f.calls,0);await orders.acceptVerifiedPayment({});await orders.kick();assert.equal(f.state,'ready');assert.equal(f.calls,1);
+ try{assert.equal(orders.publicConfig().acceptNew,true);assert.equal('pilotMax' in orders.publicConfig(),false);assert.equal('dailyMax' in orders.publicConfig(),false);await orders.create(input,token);await orders.kick();assert.equal(f.calls,0);await orders.acceptVerifiedPayment({});await orders.kick();assert.equal(f.state,'ready');assert.equal(f.calls,1);
  const file=await orders.download(id,token),chunks=[];for await(const c of file.stream)chunks.push(c);assert.deepEqual(Buffer.concat(chunks),audio);
  await orders.acceptVerifiedPayment({});await orders.kick();assert.equal(f.calls,1);await assert.rejects(orders.download(id,'wrong'));
  }finally{await orders.close();}
