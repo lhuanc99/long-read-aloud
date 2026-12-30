@@ -24,6 +24,11 @@ test("analytics endpoint: anonymous allowlist, privacy signals, local dashboard 
   assert.equal((await post({event:"unknown"})).status,400);
   assert.equal((await post({event:"download_page"},{DNT:"1"})).status,204);
   assert.equal((await post({event:"read_page"},{"Sec-GPC":"1"})).status,204);
+  const checkout=await fetch(base+"/checkout.html");
+  assert.equal(checkout.status,200);
+  assert.match(await checkout.text(),/支付宝付款（暂未开放）/);
+  for(const path of ["/checkout.css","/checkout.js","/pricing.html"]) assert.equal((await fetch(base+path)).status,200);
+  assert.equal((await fetch(base+"/checkout.test.js")).status,404);
   assert.equal((await fetch(base+"/analytics-dashboard.html")).status,404);
   assert.equal((await fetch(base+"/analytics-dashboard.js")).status,404);
   assert.equal((await (await fetch(base+"/api/mp3/config")).json()).enabled,false);

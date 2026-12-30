@@ -137,6 +137,12 @@ function recordStart() {
   void sendStatistic({ event: "read_start" });
 }
 $("downloadPricing")?.addEventListener("click", () => {
+  // Send only the character count and selected preset to a same-origin preview.
+  // A URL fragment stays in the browser; never include article text or URLs.
+  const chars = Array.from($("articleInput").value.trim()).length;
+  $("downloadPricing").href = "/checkout.html#source=article&chars=" + chars +
+    "&voice=" + encodeURIComponent($("voiceInput").value) +
+    "&speed=" + encodeURIComponent($("speedInput").value);
   recordActivity("download_page");
   void sendStatistic({ event: "download_interest" });
 });

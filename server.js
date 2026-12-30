@@ -197,7 +197,7 @@ async function recordAnalytics(request, response) {
   response.writeHead(204, { "Cache-Control": "no-store" }); response.end();
 }
 
-const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css"]);
+const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css", "/checkout.html", "/checkout.js", "/checkout.css"]);
 async function serveStatic(request, response) {
   const pathname = request.url.split("?")[0];
   const requested = pathname === "/" ? "/index.html" : pathname;

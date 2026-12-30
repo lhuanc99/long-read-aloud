@@ -253,3 +253,15 @@ test("opting out stops new events; private choice survives reload", async () => 
   const next=reader({navigator:{},saved:r.saved});assert.equal(next.get("pageCountOptIn").checked,false);assert.equal(next.get("activityOptIn").checked,false);
   assert.equal(next.statistics.length,0);
 });
+
+
+test("checkout preview link includes only derived count and voice/rate presets",()=>{
+  const r=reader();
+  r.get("articleInput").value="  私密文章😀  ";
+  r.get("voiceInput").value="zh-CN-XiaoxiaoNeural";
+  r.get("speedInput").value="1.2";
+  r.get("downloadPricing").click();
+  const href=r.get("downloadPricing").href;
+  assert.equal(href,"/checkout.html#source=article&chars=5&voice=zh-CN-XiaoxiaoNeural&speed=1.2");
+  assert.ok(!href.includes("私密文章"));
+});
