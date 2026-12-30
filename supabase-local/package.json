@@ -1,0 +1,1 @@
+{"name":"long-read-supabase-local","private":true,"type":"module","dependencies":{"@aws-sdk/client-s3":"3.1199.0","pg":"8.23.1"}}

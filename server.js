@@ -4,6 +4,8 @@ import fs from "node:fs/promises";
 import { existsSync, createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createMp3Manager, readExportConfig, MP3_MIME } from "./mp3-export.js";
+import { createOrderSandbox, readOrderSandboxConfig } from "./order-sandbox.js";
+import { createFastSpringTest, readFastSpringTestConfig } from "./fastspring-test.js";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +28,22 @@ try {
   // .env is optional; environment variables still work.
 }
 
-const mp3 = createMp3Manager(readExportConfig(process.env));
+const mp3 = createMp3Manager(readExportConfig(process.env.MP3_ORDER_MODE==="waffo-test"?{...process.env,MP3_EXPORT_MODE:"preview"}:process.env, host));
+const fsTest = readFastSpringTestConfig(process.env, host);
+// Waffo guest flow is local-only and omitted from the production Docker image.
+const guestRequested=process.env.MP3_ORDER_MODE==='waffo-test'&&['127.0.0.1','::1'].includes(host)&&!process.env.RENDER&&process.env.NODE_ENV!=='production';
+let orders=fsTest.enabled ? createFastSpringTest(fsTest) : createOrderSandbox(readOrderSandboxConfig(process.env, host));
+if(guestRequested) {
+  const {readGuestConfig,createGuestTest}=await import('./waffo-billing-sandbox/guest.js');
+  orders=createGuestTest(readGuestConfig(process.env,host,root));
+}
+
+// Production payment modules load only when explicitly enabled. The public
+// reader stays available if payment credentials or cloud dependencies fail.
+let liveService=null;
+if(process.env.READER_LIVE_MODE==='enabled'){
+  try{const {startLiveService}=await import('./production-pay/http.mjs');liveService=startLiveService(process.env);}catch{console.warn('LIVE payment unavailable; reader remains free');}
+}
 
 function decodeHtmlEntities(text) {
   const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -85,7 +102,7 @@ function json(response, status, body) {
   }
 }
 
-async function readBody(request, limit) {
+async function readRawBody(request, limit) {
   if (Number(request.headers["content-length"]) > limit) throw new RequestError(413, "请求内容太大。");
   if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) {
     throw new RequestError(415, "请求必须是 JSON。");
@@ -96,8 +113,12 @@ async function readBody(request, limit) {
     if (size > limit) throw new RequestError(413, "请求内容太大。");
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+async function readBody(request, limit) {
+  const raw=await readRawBody(request,limit);
   try {
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = JSON.parse(raw.toString("utf8"));
     if (!body || Array.isArray(body) || typeof body !== "object") throw new Error();
     return body;
   } catch { throw new RequestError(400, "请求格式不正确。"); }
@@ -197,7 +218,7 @@ async function recordAnalytics(request, response) {
   response.writeHead(204, { "Cache-Control": "no-store" }); response.end();
 }
 
-const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css", "/checkout.html", "/checkout.js", "/checkout.css"]);
+const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/order-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css", "/checkout.html", "/checkout.js", "/checkout.css", "/purchase.html", "/purchase.js", "/purchase.css", "/purchase-link.js"]);
 async function serveStatic(request, response) {
   const pathname = request.url.split("?")[0];
   const requested = pathname === "/" ? "/index.html" : pathname;
@@ -222,6 +243,35 @@ const server = http.createServer({ requestTimeout: 30000, headersTimeout: 10000,
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://cdnjs.cloudflare.com; worker-src 'self' blob:; media-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   try {
+    if(request.url?.startsWith('/api/live-orders/')){
+      if(liveService&&await liveService.route(request,response))return;
+      if(request.method==='GET'&&request.url==='/api/live-orders/config')return json(response,200,{enabled:false,acceptNew:false,mode:'preview',tiers:[]});
+      if(request.method==='POST'&&request.url==='/api/live-orders/notify'){response.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'});return response.end('failure');}
+      return json(response,503,{error:'正式下载尚未开放。'});
+    }
+    // Signed service-to-service callback: do not run it through browser auth or
+    // parse its bytes before verifying the signature. No route accepts a paid flag.
+    if(request.method==="POST" && request.url==="/api/mp3/fastspring/webhook") {
+      if(!fsTest.enabled||typeof orders.webhook!=="function") throw new RequestError(503,"测试回调尚未开放。");
+      return await limited("mp3",response,async()=>{
+        const raw=await readRawBody(request,1024*1024);
+        json(response,200,orders.webhook(raw,request.headers["x-fs-signature"]));
+      });
+    }
+    if (request.method === "GET" && request.url === "/api/mp3/order-config") return json(response, 200, orders.publicConfig());
+    if (request.method === "GET") {
+      const match = request.url.match(/^\/api\/mp3\/orders\/([a-f0-9-]{36})(\/file)?$/);
+      if (match) {
+        orders.authorize(request.headers.authorization);
+        const token=request.headers["x-order-token"];
+        if (!match[2]) return json(response, 200, orders.status(match[1],token));
+        const file=await orders.download(match[1],token);
+        response.writeHead(200, { "Content-Type":MP3_MIME, "Content-Length":file.bytes,
+          "Content-Disposition":"attachment; filename=long-read-sandbox.mp3","Cache-Control":"no-store" });
+        await pipeline(createReadStream(file.path),response);
+        return;
+      }
+    }
     if (request.method === "GET" && request.url === "/api/mp3/config") return json(response, 200, mp3.publicConfig());
     if (request.method === "GET") {
       const match = request.url.match(/^\/api\/mp3\/jobs\/([a-f0-9-]{36})(\/file)?$/);
@@ -238,6 +288,26 @@ const server = http.createServer({ requestTimeout: 30000, headersTimeout: 10000,
       if (request.headers["sec-fetch-site"] === "cross-site" ||
           (request.headers.origin && !["http://" + request.headers.host, "https://" + request.headers.host].includes(request.headers.origin))) {
         throw new RequestError(403, "不允许跨站请求。");
+      }
+      if (request.url === "/api/mp3/orders") {
+        orders.authorize(request.headers.authorization);
+        return await limited("mp3",response,async()=>{
+          const body=await readBody(request,400*1024);
+          json(response,201,orders.create(body,request.headers["x-order-token"]));
+        });
+      }
+      const orderAction=request.url.match(/^\/api\/mp3\/orders\/([a-f0-9-]{36})\/(simulate-payment|retry|checkout|verify-payment)$/);
+      if (orderAction) {
+        orders.authorize(request.headers.authorization);
+        return await limited("mp3",response,async()=>{
+          await readBody(request,256);
+          const kind=orderAction[2];
+          if(kind==="checkout" && typeof orders.checkout!=="function") throw new RequestError(503,"支付测试收银台尚未配置。");
+          if(kind==="simulate-payment" && (fsTest.enabled||guestRequested)) throw new RequestError(403,"仅接受支付平台服务端核对结果。");
+          if(kind==="verify-payment" && typeof orders.verify!=="function") throw new RequestError(503,"支付核对尚未开放。");
+          const action=kind==="retry"?orders.retry:kind==="checkout"?orders.checkout:kind==="verify-payment"?orders.verify:orders.confirm;
+          json(response,202,await action(orderAction[1],request.headers["x-order-token"]));
+        });
       }
       if (request.url === "/api/mp3/jobs") return await limited("mp3", response, async () => {
         const body = await readBody(request, 400 * 1024);
@@ -263,6 +333,10 @@ function getLanAddresses() {
     .map((item) => item.address); } catch { return []; }
 }
 
+if(liveService){
+  let stopping=false;const stop=()=>{if(stopping)return;stopping=true;server.close();void liveService.close().finally(()=>process.exit(0));};
+  process.once('SIGTERM',stop);process.once('SIGINT',stop);
+}
 server.listen(port, host, () => {
   console.log(`长文朗读器已启动：http://127.0.0.1:${port}`);
   for (const address of getLanAddresses()) console.log(`手机访问：http://${address}:${port}`);

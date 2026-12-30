@@ -51,14 +51,23 @@ export function validateExport(body) {
   return { text, chars, voice: body.voice, speed, chunks, priceCents: EXPORT_TIERS.find(t => chars <= t.maxChars).cents };
 }
 
-export function readExportConfig(env) {
+export function readExportConfig(env, host = env.HOST || '0.0.0.0') {
   const token = env.MP3_EXPORT_TEST_TOKEN || '';
+  const strong = typeof token === 'string' && token.length >= 32 && !/\s/.test(token);
+  const local = ['127.0.0.1', '::1'].includes(host) && !env.RENDER && env.NODE_ENV !== 'production';
+  // Explicit, isolated local F0 testing. No automatic paid fallback.
+  if (env.MP3_EXPORT_MODE === 'local-free-test') {
+    const key = env.AZURE_SPEECH_FREE_KEY || '';
+    const region = env.AZURE_SPEECH_FREE_REGION || '';
+    const enabled = local && strong && !!key && key !== env.AZURE_SPEECH_KEY && /^[a-z0-9]{2,32}$/.test(region);
+    return { enabled, mode: 'local-free-test', token, key: enabled ? key : '', region, ffmpeg: env.FFMPEG_PATH || 'ffmpeg' };
+  }
+  // Explicit paid-tier private testing only; no public or automatic fallback.
   const key = env.AZURE_SPEECH_KEY || '';
   const region = env.AZURE_SPEECH_REGION || '';
-  // This feature has NO public/paid mode until a real order/payment system is connected.
   const enabled = !env.RENDER && env.NODE_ENV !== 'production' && env.MP3_EXPORT_MODE === 'private-test' && env.AZURE_SPEECH_PAID_TIER_CONFIRMED === 'yes' &&
-    typeof token === 'string' && token.length >= 32 && !/\s/.test(token) && !!key && /^[a-z0-9]{2,32}$/.test(region);
-  return { enabled, token, key, region, ffmpeg: env.FFMPEG_PATH || 'ffmpeg' };
+    strong && !!key && key !== env.AZURE_SPEECH_FREE_KEY && /^[a-z0-9]{2,32}$/.test(region);
+  return { enabled, mode: 'private-test', token, key: enabled ? key : '', region, ffmpeg: env.FFMPEG_PATH || 'ffmpeg' };
 }
 
 function escapeXml(value) {
@@ -118,7 +127,7 @@ export async function mergeMp3(directory, names, config, signal) {
 export function createMp3Manager(config, { synthesize = synthesizeAzure, merge = mergeMp3, now = Date.now, ttl = JOB_TTL } = {}) {
   const jobs = new Map();
   let active = false, dailyDate = '', dailyChars = 0;
-  function publicConfig() { return { enabled: config.enabled, mode: config.enabled ? 'private-test' : 'preview', maxChars: MAX_CHARS, tiers: config.enabled ? EXPORT_TIERS : [] }; }
+  function publicConfig() { return { enabled: config.enabled, mode: config.enabled ? (config.mode || 'private-test') : 'preview', maxChars: MAX_CHARS, tiers: config.enabled ? EXPORT_TIERS : [] }; }
   function authorize(header) {
     if (!config.enabled) throw new RequestError(503, 'MP3 下载尚未开放。');
     const expected = Buffer.from('Bearer ' + config.token);

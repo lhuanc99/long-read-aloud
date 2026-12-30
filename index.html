@@ -111,7 +111,7 @@
             </div>
             <p class="hint mp3-detail" id="mp3Detail">整篇文章 · 单个 MP3 文件 · 离线收听</p>
             <div id="mp3TestControls" hidden>
-              <p class="hint">内部测试会将全文发送给 Azure 语音服务，生成文件临时保存 1 小时。</p>
+              <p class="hint" id="mp3TestDisclosure">内部测试会将全文发送给 Azure 语音服务，生成文件临时保存 1 小时。</p>
               <label><span>内部测试口令</span><input type="password" id="mp3Token" autocomplete="off" placeholder="仅供授权测试使用" /></label>
               <label class="mp3-rights"><input type="checkbox" id="mp3Rights" /> 我有权将这篇文章合成为音频</label>
             </div>
@@ -121,6 +121,33 @@
             <button class="secondary mp3-button" id="mp3Retry" hidden>重试获取文件</button>
             <a class="mp3-download secondary" id="downloadPricing" href="/checkout.html" target="_blank" rel="noopener noreferrer">查看下载价格与订单</a>
             <p class="hint mp3-status" id="mp3Status" role="status">下载功能正在测试，暂未开放。原有朗读功能不受影响。</p>
+            <div id="orderSandbox" hidden>
+              <p class="hint" id="orderDisclosure">本机模拟测试 · 实际支付 ¥0 · 文件为静音 MP3，不调用语音服务。测试订单存于本机，文件保留 24 小时。</p>
+              <label><span>订单测试口令</span><input type="password" id="orderToken" autocomplete="off" placeholder="输入测试口令" /></label>
+              <label><span id="orderProviderLabel">支付方式（模拟）</span><select id="orderProvider"><option value="wechat">微信支付</option><option value="alipay">支付宝</option><option value="fastspring" hidden disabled>FastSpring 测试收银台</option><option value="waffo" hidden disabled>支付宝 / 微信（Waffo 测试）</option></select></label>
+              <label class="mp3-rights"><input type="checkbox" id="orderRights" /> 我有权将这篇文章合成为音频</label>
+              <p class="hint" id="orderQuote">请输入要下载的文章（最多 30,000 字）。</p>
+              <button type="button" class="primary mp3-button" id="orderCreate" disabled>创建模拟订单</button>
+              <div id="orderRecoverPanel">
+                <label><span>已有订单？粘贴取件码</span><input type="password" id="orderRecoverCode" autocomplete="off" placeholder="订单号.取件密钥" /></label>
+                <button type="button" class="secondary mp3-button" id="orderRecover">恢复订单</button>
+              </div>
+              <div id="orderCredentialPanel" hidden>
+                <label><span>本订单取件码</span><input type="password" id="orderCredential" readonly autocomplete="off" /></label>
+                <button type="button" class="secondary mp3-button" id="orderReveal">显示取件码</button>
+                <button type="button" class="secondary mp3-button" id="orderCopy">复制取件码</button>
+                <p class="hint">请先妥善保存取件码。无需注册，换浏览器也可用取件码找回原订单；不要分享给他人。</p>
+              </div>
+              <button type="button" class="primary mp3-button" id="orderPay" hidden>模拟支付（¥0）</button>
+              <a class="primary mp3-download" id="orderCheckout" hidden target="_blank" rel="noopener noreferrer">打开官方测试收银台</a>
+              <button type="button" class="secondary mp3-button" id="orderRefresh" hidden>查询订单</button>
+              <button type="button" class="secondary mp3-button" id="orderRetry" hidden>重试生成</button>
+              <button type="button" class="secondary mp3-button" id="orderDownload" hidden>准备测试 MP3</button>
+              <a class="primary mp3-download" id="orderFile" download="朗读器-静音测试.mp3" hidden>保存测试 MP3</a>
+              <button type="button" class="secondary mp3-button" id="orderNew" hidden>返回新订单</button>
+              <progress id="orderProgress" max="1" value="0" hidden></progress>
+              <p class="hint mp3-status" id="orderStatus" role="status">请选择模拟支付方式。</p>
+            </div>
           </section>
         </div>
       </section>
@@ -153,7 +180,9 @@
         <p>客服与内容举报：<a href="mailto:lhuanc99@foxmail.com">lhuanc99@foxmail.com</a></p>
       </footer>
     </main>
-    <script src="/app.js?v=checkout-20261230"></script>
+    <script src="/app.js"></script>
     <script src="/mp3-client.js"></script>
-  </body>
+    <script src="/order-client.js"></script>
+  <script src="/purchase-link.js" defer></script>
+</body>
 </html>

@@ -19,7 +19,7 @@
     $('mp3Generate').disabled = !state.config?.enabled || !tier || state.busy || !$('mp3Rights').checked || !$('mp3Token').value.trim();
     if (!state.busy && !state.job && !state.attempted) setStatus(!state.config ? '暂时无法获取下载配置。' : state.config.enabled && chars > state.config.maxChars
       ? `每次最多 ${state.config.maxChars.toLocaleString()} 字，请拆分后导出。`
-      : state.config.enabled ? '内部测试，不收取费用。试算价格仅供参考。' : '下载功能正在测试，暂未开放。原有朗读功能不受影响。');
+      : state.config.enabled ? (state.config.mode === 'local-free-test' ? 'F0 免费资源内部测试，仅限非商业用途。' : '内部测试，不向用户收取费用。Azure 合成可能产生费用。') : '下载功能正在测试，暂未开放。原有朗读功能不受影响。');
   }
   async function getJson(url, options = {}) {
     const response = await fetch(url, { cache:'no-store', credentials:'same-origin', ...options });
@@ -89,6 +89,10 @@
     state.config = config;
     $('mp3TestControls').hidden = !config.enabled;
     $('mp3Generate').textContent = config.enabled ? '生成测试 MP3' : '下载功能即将开放';
+    if (config.mode === 'local-free-test') {
+      $('mp3TestDisclosure').textContent = 'F0 本机测试：将全文发送给 Azure 免费语音资源；音频仅供非商业测试，不能出售；文件临时保存 1 小时。';
+      $('mp3Download').download = '长文朗读-仅供非商业测试.mp3';
+    }
     updateQuote();
   }).catch(() => { updateQuote(); });
 })();

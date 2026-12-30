@@ -120,3 +120,17 @@ test('real FFmpeg merges three individual MP3 files into a valid continuous audi
     assert.ok(seconds>=2.3&&seconds<2.8,`unexpected duration ${seconds}`);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
+
+test('F0 is explicitly local-only, selects only the free key and never falls back to paid', () => {
+  const config={ MP3_EXPORT_MODE:'local-free-test',AZURE_SPEECH_FREE_KEY:'free-local-test',AZURE_SPEECH_FREE_REGION:'eastus',AZURE_SPEECH_KEY:'paid-private-test',AZURE_SPEECH_REGION:'eastus',AZURE_SPEECH_PAID_TIER_CONFIRMED:'yes',MP3_EXPORT_TEST_TOKEN:'x'.repeat(32) };
+  const free=readExportConfig(config,'127.0.0.1');
+  assert.equal(free.enabled,true);assert.equal(free.key,'free-local-test');assert.equal(free.mode,'local-free-test');
+  assert.equal(readExportConfig(config,'0.0.0.0').enabled,false);
+  assert.equal(readExportConfig({...config,RENDER:'true'},'127.0.0.1').enabled,false);
+  assert.equal(readExportConfig({...config,NODE_ENV:'production'},'127.0.0.1').enabled,false);
+  assert.equal(readExportConfig({...config,AZURE_SPEECH_FREE_KEY:''},'127.0.0.1').enabled,false);
+  assert.equal(readExportConfig({...config,AZURE_SPEECH_FREE_KEY:config.AZURE_SPEECH_KEY},'127.0.0.1').enabled,false);
+  const paid=readExportConfig({...config,MP3_EXPORT_MODE:'private-test'},'127.0.0.1');
+  assert.equal(paid.enabled,true);assert.equal(paid.key,'paid-private-test');
+  assert.equal(readExportConfig({...config,MP3_EXPORT_MODE:'private-test',AZURE_SPEECH_KEY:''},'127.0.0.1').enabled,false);
+});

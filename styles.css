@@ -96,3 +96,6 @@ audio { width: 100%; margin-top: 18px; height: 38px; }
 .mp3-rights input { flex:none; width:18px; height:18px; accent-color:var(--purple); }
 .mp3-status { margin:8px 0 0; overflow-wrap:anywhere; }
 #mp3Retry { margin-top:8px; }
+
+#orderSandbox label { margin-top:10px; }
+#orderSandbox button + button, #orderSandbox .mp3-button:not(:first-child) { margin-top:8px; }

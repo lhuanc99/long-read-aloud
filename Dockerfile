@@ -12,9 +12,14 @@ COPY requirements.txt ./
 RUN python3 -m venv /app/.venv \
   && /app/.venv/bin/pip install --no-cache-dir -r requirements.txt
 
+COPY alipay-sandbox/package*.json ./alipay-sandbox/
+COPY supabase-local/package*.json ./supabase-local/
+RUN npm ci --omit=dev --prefix alipay-sandbox && npm ci --omit=dev --prefix supabase-local
+
 COPY . .
 
 ENV HOST=0.0.0.0
+ENV NODE_ENV=production
 EXPOSE 8787
 
 CMD ["npm", "start"]

@@ -12,7 +12,7 @@
   <main class="info-shell">
     <a class="info-back" href="/">← 返回长文朗读器</a>
     <header class="info-header">
-      <div><h1>价格与收费说明</h1><p>所有金额以人民币表示；目前不接受真实付款</p></div>
+      <div><h1>价格与收费说明</h1><p>所有金额以人民币表示；是否开放购买以结账页为准</p></div>
     </header>
     <article class="info-document card">
 
@@ -22,11 +22,11 @@
         <p>在线长文朗读、网页正文提取、TXT/PDF 导入、自定义朗读时长及循环播放。受服务资源、第三方限流及可用性约束；额度不足时可能暂停，不会自动转为付费或扣款。</p>
         <a class="info-cta" href="/">免费使用朗读器</a>
       </section>
-      <h2>单次 MP3 下载（拟定价格，尚未开放）</h2>
-      <p>计划按照单篇文章的字数档位，一次性付费下载，不需要订阅；现有免费在线音色不变。以下均为拟定价格，当前无法购买。</p>
+      <h2>单次 MP3 下载</h2>
+      <p>免注册按篇购买，普通音色免费在线朗读不变。购买前按实际文章字数展示完整价格，无自动续费或订阅。</p>
       <div class="info-table-wrap">
-      <table class="info-table">
-        <thead><tr><th>文章长度</th><th>单次 MP3 下载</th></tr></thead>
+      <table class="info-table info-pricing-table">
+        <thead><tr><th>文章长度</th><th>单次下载</th></tr></thead>
         <tbody>
           <tr><td>3,000 字以内</td><td>¥2.90</td></tr>
           <tr><td>3,001–10,000 字</td><td>¥6.90</td></tr>
@@ -34,12 +34,12 @@
         </tbody>
       </table>
       </div>
-      <p>字数按去除首尾空白后的原文字符计算（含标点和中间空白）。首发拟定单篇上限为 30,000 字，超过上限暂不接受付款。</p>
+      <p>字数按去除首尾空白后的原文字符计算，包含标点和中间空白。试运营每篇最多 30,000 字；超长文章暂不接受付款。会员和高级在线音色暂不开放。</p>
       <p><a class="info-cta" href="/checkout.html#chars=3000">查看订单预览</a> <span class="hint">仅试算，不接受真实付款。</span></p>
-      <h2>如何交付</h2>
-      <p>计划支付确认后生成整篇 MP3，并提供订单取件方式。会员功能暂未开放。</p>
+      <h2>如何找回订单</h2>
+      <p>无需建立账号。购买时获得独立取件码，请自行妥善保存；可用它查询原订单，并在生成完成后 24 小时内发起最多 5 次下载请求。</p>
       <h2>购买及退款</h2>
-      <p>正式收款尚未接入，当前仅有订单预览，没有正式结账入口。未来将于购买前明确应付金额、服务内容、退款规则。请参见<a href="/terms.html">服务条款</a>了解当前规则。</p>
+      <p>正式购买开放时使用支付宝一次性付款；付款后生成音频。未交付或生成失败请凭订单号联系客服核实退款。购买暂未开放时，订单预览仅供试算。请参见<a href="/terms.html">服务条款</a>了解当前规则。</p>
 
     </article>
       <footer class="site-footer">
@@ -48,9 +48,10 @@
           <a href="/privacy.html">隐私政策</a>
           <a href="/acceptable-use.html">AI 使用规范与举报</a>
           <a href="/pricing.html">价格与收费说明</a>
-        </nav>
+        <a id="livePurchaseLink" href="/purchase.html" hidden>购买 MP3 下载</a></nav>
         <p>客服与内容举报：<a href="mailto:lhuanc99@foxmail.com">lhuanc99@foxmail.com</a></p>
       </footer>
   </main>
+<script src="/purchase-link.js" defer></script>
 </body>
 </html>

@@ -2,3 +2,21 @@
 node_modules/
 .venv/
 .DS_Store
+
+/.order-data/
+
+.env.*
+!.env.example
+
+/.local-skills/
+/.alipay-sandbox.json
+
+# Local test audit files
+.waffo-reader-test/
+
+/.alipay-local-test/
+/.supabase-local-test/
+
+/.azure-local-test/
+
+/.production-local-test/
