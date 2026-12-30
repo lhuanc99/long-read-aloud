@@ -40,45 +40,82 @@ function renderRound() {
     ? `第${state.round}/${state.roundLimit === Infinity ? "∞" : state.roundLimit}轮`
     : "";
 }
-// Basic page counting has no persistent visitor ID. Respect an existing opt-out
-// and browser privacy signals when no separate choice has been made.
+// Count anonymous events, never persistent visitor IDs. Do not silently expand
+// a previously saved preference to cover new kinds of usage.
 const pagePreference = getPreference("reader-page-count");
-const privacySignal = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1" || window.doNotTrack === "1";
+const detailPreference = getPreference("reader-statistics");
+const activityKey = "reader-activity-count-v1";
+const activityPreference = getPreference(activityKey);
+const privacySignal = navigator.globalPrivacyControl === true || ["1", "yes"].includes(navigator.doNotTrack) || window.doNotTrack === "1";
+const knownReader = [pagePreference, detailPreference, getPreference("reader-statistics-day"),
+  savedPlaybackMode, getPreference("reader-progress-v2")].some(value => value !== null);
 const pageCount = {
-  enabled: pagePreference === "yes" || (pagePreference !== "no" && getPreference("reader-statistics") !== "no" && !privacySignal),
-  sent: false,
-  pending: false
+  enabled: !privacySignal && (pagePreference === "yes" || (pagePreference !== "no" && detailPreference !== "no")),
+  sent: false, pending: false
 };
-async function recordPageView() {
-  if (!pageCount.enabled || pageCount.sent || pageCount.pending || document.visibilityState === "hidden" || document.prerendering) return;
-  pageCount.pending = true;
-  try {
-    const response = await fetch("/api/analytics", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event: "page_view" }), credentials: "omit", referrerPolicy: "no-referrer", keepalive: true
-    });
-    if (response.ok) pageCount.sent = true;
-  } catch {
-    // Statistics must never prevent normal reading.
-  } finally { pageCount.pending = false; }
+const activity = {
+  enabled: Boolean($("activityOptIn")) && !privacySignal && pageCount.enabled && (activityPreference === "yes" ||
+    activityPreference === "default" || (activityPreference === null && !knownReader)),
+  sent: new Set()
+};
+// Remember only the setting (not a visitor identifier). A returning browser
+// with earlier settings remains page-count-only until it chooses the new scope.
+if (activityPreference === null && activity.enabled) setPreference(activityKey, "default");
+function postStatistic(body) {
+  if (privacySignal) return Promise.resolve(false);
+  return fetch("/api/analytics", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body), credentials: "omit", referrerPolicy: "no-referrer", keepalive: true
+  }).then(res => res.ok, () => false);
 }
-$("pageCountOptIn").checked = pageCount.enabled;
+function recordActivity(event) {
+  if (!activity.enabled || !pageCount.enabled || document.prerendering) return;
+  if (!activity.sent.has("activity_view")) {
+    if (document.visibilityState === "hidden") return;
+    activity.sent.add("activity_view");
+    void postStatistic({ event: "activity_view" });
+  }
+  if (activity.sent.has(event)) return;
+  activity.sent.add(event);
+  void postStatistic({ event });
+}
+async function recordPageView() {
+  if (!pageCount.enabled || document.visibilityState === "hidden" || document.prerendering) return;
+  recordActivity("activity_view");
+  if (pageCount.sent || pageCount.pending) return;
+  pageCount.pending = true;
+  try { pageCount.sent = await postStatistic({ event: "page_view" }); }
+  finally { pageCount.pending = false; }
+}
+function syncBasicChoices() {
+  $("pageCountOptIn").checked = pageCount.enabled;
+  $("pageCountOptIn").disabled = privacySignal;
+  const checkbox = $("activityOptIn");
+  if (checkbox) { checkbox.checked = activity.enabled; checkbox.disabled = privacySignal || !pageCount.enabled; }
+}
+syncBasicChoices();
 $("pageCountOptIn").addEventListener("change", event => {
+  if (privacySignal) return;
   pageCount.enabled = event.target.checked;
   setPreference("reader-page-count", pageCount.enabled ? "yes" : "no");
+  if (!pageCount.enabled) { activity.enabled = false; setPreference(activityKey, "no"); }
+  syncBasicChoices();
   if (pageCount.enabled) void recordPageView();
+});
+$("activityOptIn")?.addEventListener("change", event => {
+  if (privacySignal || !pageCount.enabled) return;
+  activity.enabled = event.target.checked;
+  setPreference(activityKey, activity.enabled ? "yes" : "no");
+  syncBasicChoices();
+  if (activity.enabled) void recordPageView();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void recordPageView(); });
 document.addEventListener("prerenderingchange", () => { void recordPageView(); });
 void recordPageView();
 
-const analytics = { enabled: getPreference("reader-statistics") === "yes", visitPending: false, visitDay: "", started: false, seconds: 0, last: null };
+const analytics = { enabled: !privacySignal && detailPreference === "yes", visitPending: false, visitDay: "", started: false, seconds: 0, last: null };
 function sendStatistic(body) {
-  if (!analytics.enabled) return Promise.resolve(false);
-  return fetch("/api/analytics", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body), keepalive: true
-  }).then(res => res.ok, () => false);
+  return analytics.enabled ? postStatistic(body) : Promise.resolve(false);
 }
 async function recordVisit() {
   const day = new Date().toISOString().slice(0, 10);
@@ -92,11 +129,17 @@ async function recordVisit() {
   analytics.visitPending = false;
 }
 function recordStart() {
-  if (!analytics.enabled || !state.running || analytics.started) return;
+  if (!state.running || state.paused) return;
+  recordActivity("read_page");
+  if (!analytics.enabled || analytics.started) return;
   analytics.started = true;
   void recordVisit();
   void sendStatistic({ event: "read_start" });
 }
+$("downloadPricing")?.addEventListener("click", () => {
+  recordActivity("download_page");
+  void sendStatistic({ event: "download_interest" });
+});
 function flushListening() {
   if (!analytics.enabled) return;
   while (analytics.seconds >= 1) {
@@ -115,8 +158,9 @@ function sampleListening() {
   const current = { playing, browser, now, time: player.currentTime, src: player.currentSrc };
   const previous = analytics.last;
   analytics.last = current;
-  if (!analytics.enabled || !playing) return;
+  if (!playing) return;
   recordStart();
+  if (!analytics.enabled) return;
   if (previous?.playing && previous.browser === browser) {
     const elapsed = (now - previous.now) / 1000;
     if (browser) analytics.seconds += Math.min(elapsed, 3);
@@ -125,7 +169,10 @@ function sampleListening() {
   if (analytics.seconds >= 30) flushListening();
 }
 $("analyticsOptIn").checked = analytics.enabled;
+$("analyticsOptIn").disabled = privacySignal;
+if ($("privacySignalMessage")) $("privacySignalMessage").hidden = !privacySignal;
 $("analyticsOptIn").addEventListener("change", event => {
+  if (privacySignal) return;
   analytics.enabled = event.target.checked;
   setPreference("reader-statistics", analytics.enabled ? "yes" : "no");
   analytics.last = null; analytics.seconds = 0;
@@ -263,6 +310,7 @@ function browserSpeak(chunk, index, generation) {
         updateCurrent(index);
         updateClock();
         if (state.paused) window.speechSynthesis.pause();
+        else recordStart();
       }
     };
     if (window.speechSynthesis.paused && !state.paused) window.speechSynthesis.resume();
@@ -321,6 +369,7 @@ async function playEdge(index, generation) {
     finally { if (state.speechAbort === controller) state.speechAbort = null; }
     if (!state.running || generation !== state.generation) return;
     state.audioCache.set(index, { chunk, voice, speed, blob });
+    recordActivity("speech_ready_page");
   }
   if (!state.running || generation !== state.generation) return;
   const url = URL.createObjectURL(blob);
@@ -338,7 +387,10 @@ async function playEdge(index, generation) {
 }
 
 async function playAudio(generation, url) {
-  try { await $("audioPlayer").play(); }
+  try {
+    await $("audioPlayer").play();
+    if (state.running && generation === state.generation && state.activeObjectUrl === url && !state.paused) sampleListening();
+  }
   catch (error) {
     if (!state.running || generation !== state.generation || state.activeObjectUrl !== url || state.paused) return;
     // Some mobile browsers require another explicit gesture after loading audio.
