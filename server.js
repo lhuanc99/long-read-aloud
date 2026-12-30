@@ -170,17 +170,26 @@ async function fetchWebPage(request, response) {
 let daily = null;
 async function recordAnalytics(request, response) {
   const body = await readBody(request, 256);
+  // Respect privacy signals at the server too.
+  if (request.headers["sec-gpc"] === "1" || request.headers.dnt === "1") {
+    response.writeHead(204, { "Cache-Control": "no-store" }); response.end(); return;
+  }
   // Accept only a tiny allowlist of non-identifying values. Never log the request itself.
   const valid = (body.event === "page_view" && Object.keys(body).length === 1) ||
     (body.event === "visit" && typeof body.returning === "boolean" && Object.keys(body).length === 2) ||
-    (body.event === "read_start" && Object.keys(body).length === 1) ||
+    (["read_start","download_interest","activity_view","read_page","speech_ready_page","download_page"].includes(body.event) && Object.keys(body).length === 1) ||
     (body.event === "listen" && Number.isInteger(body.seconds) && body.seconds >= 1 && body.seconds <= 60 && Object.keys(body).length === 2);
   if (!valid) throw new RequestError(400, "统计事件格式不正确。");
   const date = new Date().toISOString().slice(0, 10);
-  if (!daily || daily.date !== date) daily = { date, pageViews: 0, visits: 0, returning: 0, readStarts: 0, listenSeconds: 0 };
+  if (!daily || daily.date !== date) daily = { date, pageViews: 0, visits: 0, returning: 0, readStarts: 0, listenSeconds: 0, downloadInterest: 0, activityViews: 0, readPages: 0, speechReadyPages: 0, downloadPages: 0 };
   if (body.event === "page_view") daily.pageViews++;
   if (body.event === "visit") { daily.visits++; if (body.returning) daily.returning++; }
   if (body.event === "read_start") daily.readStarts++;
+  if (body.event === "download_interest") daily.downloadInterest++;
+  if (body.event === "activity_view") daily.activityViews++;
+  if (body.event === "read_page") daily.readPages++;
+  if (body.event === "speech_ready_page") daily.speechReadyPages++;
+  if (body.event === "download_page") daily.downloadPages++;
   if (body.event === "listen") daily.listenSeconds += body.seconds;
   console.log("ANALYTICS " + JSON.stringify({ date, event: body.event,
     ...(body.event === "visit" ? { returning: body.returning } : {}),
