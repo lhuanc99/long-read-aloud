@@ -9,8 +9,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 // Execute the real front-end script against controllable browser media, clock,
 // local storage and network doubles. No real TTS/analytics traffic is generated.
-function reader({mode, engine = "edge", saved = new Map(), delayed = false} = {}) {
-  const requests = [], played = [], spoken = [], objectUrls = new Map(), pending = [];
+function reader({mode, engine = "edge", saved = new Map(), delayed = false, navigator = {doNotTrack: "1"}} = {}) {
+  const requests = [], statistics = [], played = [], spoken = [], objectUrls = new Map(), pending = [];
   const elements = new Map();
   let now = 100000, serial = 0, activeUtterance = null;
   const intervals = new Map();
@@ -58,13 +58,14 @@ function reader({mode, engine = "edge", saved = new Map(), delayed = false} = {}
   };
   const window = eventTarget({speechSynthesis});
   const document = eventTarget({visibilityState: "visible", getElementById: get});
-  const sandbox = vm.createContext({window, document, navigator: {doNotTrack: "1"},
+  const sandbox = vm.createContext({window, document, navigator,
     localStorage: {getItem: k => saved.get(k) ?? null, setItem: (k,v) => saved.set(k,v), removeItem: k => saved.delete(k)},
     setInterval(fn) { const id = ++serial; intervals.set(id, fn); return id; }, clearInterval(id) { intervals.delete(id); },
     Date: class extends Date { static now() { return now; } }, performance: {now: () => now},
     URL: {createObjectURL(blob) { const url = `blob:mock-${++serial}`; objectUrls.set(url, blob); return url; }, revokeObjectURL(url) { objectUrls.delete(url); }},
     AbortController, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     fetch: async (url, options) => {
+      if (url === "/api/analytics") { statistics.push({body:JSON.parse(options.body),credentials:options.credentials,referrerPolicy:options.referrerPolicy}); return {ok:true}; }
       if (url !== "/api/speech") return {ok: true};
       const body = JSON.parse(options.body); requests.push(body);
       const response = {ok: true, blob: async () => body};
@@ -77,7 +78,7 @@ function reader({mode, engine = "edge", saved = new Map(), delayed = false} = {}
   });
   vm.runInContext(source, sandbox);
   if (mode) { get("playbackMode").value = mode; get("playbackMode").dispatch("change"); }
-  return {get, player, requests, played, spoken, pending, saved, objectUrls,
+  return {get, player, requests, statistics, played, spoken, pending, saved, objectUrls,
     state: () => vm.runInContext("state", sandbox),
     start: async () => { get("startButton").click(); await settle(); },
     finish: async () => { if (engine === "browser") speechSynthesis.finish(); else player.finish(); await settle(); },
@@ -206,4 +207,49 @@ test("manual pause and resume within an Edge segment keep source and position", 
   await r.toggle(); assert.equal(r.player.paused,false); assert.equal(r.player.src,source);
   assert.equal(r.player.currentTime,7); assert.equal(r.requests.length,1);
   await r.finish(); assert.equal(r.state().current,1); await r.stop();
+});
+
+test("new browser automatically counts only anonymous page-level usage", async () => {
+  const r = reader({navigator:{},mode:"2"});
+  assert.equal(r.get("pageCountOptIn").checked,true);
+  assert.equal(r.get("activityOptIn").checked,true);
+  assert.equal(r.get("analyticsOptIn").checked,false);
+  await r.start(); await r.finish(); await r.finish(); await r.finish();
+  r.get("downloadPricing").click();r.get("downloadPricing").click();
+  await r.stop();await r.start();await r.stop();
+  const events=r.statistics.map(x=>x.body);
+  assert.deepEqual(events.map(x=>x.event).sort(),["activity_view","download_page","page_view","read_page","speech_ready_page"]);
+  for(const record of r.statistics){ assert.deepEqual(Object.keys(record.body),["event"]);assert.equal(record.credentials,"omit");assert.equal(record.referrerPolicy,"no-referrer"); }
+  const again=reader({saved:r.saved,navigator:{}});
+  assert.equal(again.get("activityOptIn").checked,true,"default preference persists after using reader");
+});
+test("prior choices are respected; no automatic expansion of old scopes", async () => {
+  const prior=reader({navigator:{},saved:new Map([["reader-page-count","yes"]])});
+  assert.equal(prior.get("pageCountOptIn").checked,true);
+  assert.equal(prior.get("activityOptIn").checked,false);
+  await prior.start();prior.get("downloadPricing").click();await prior.stop();
+  assert.deepEqual(prior.statistics.map(x=>x.body.event),["page_view"]);
+  prior.get("activityOptIn").checked=true;prior.get("activityOptIn").dispatch("change");
+  await prior.start();prior.get("downloadPricing").click();await prior.stop();
+  assert.ok(prior.statistics.some(x=>x.body.event==="download_page"));
+  const refused=reader({navigator:{},saved:new Map([["reader-statistics","no"]])});
+  await refused.start();refused.get("downloadPricing").click();
+  assert.equal(refused.statistics.length,0);
+});
+test("browser privacy signals block all tracking even with saved opt-ins", async () => {
+  for(const navigator of [{globalPrivacyControl:true},{doNotTrack:"1"}]){
+    const r=reader({navigator,saved:new Map([["reader-page-count","yes"],["reader-activity-count-v1","yes"],["reader-statistics","yes"]])});
+    await r.start();r.get("downloadPricing").click();await r.advance(1000);
+    assert.equal(r.statistics.length,0);assert.equal(r.get("activityOptIn").disabled,true);
+    assert.equal(r.get("privacySignalMessage").hidden,false);
+  }
+});
+test("opting out stops new events; private choice survives reload", async () => {
+  const r=reader({navigator:{}});
+  r.get("pageCountOptIn").checked=false;r.get("pageCountOptIn").dispatch("change");
+  const count=r.statistics.length;
+  await r.start();r.get("downloadPricing").click();await r.stop();
+  assert.equal(r.statistics.length,count);
+  const next=reader({navigator:{},saved:r.saved});assert.equal(next.get("pageCountOptIn").checked,false);assert.equal(next.get("activityOptIn").checked,false);
+  assert.equal(next.statistics.length,0);
 });
