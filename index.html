@@ -119,6 +119,7 @@
             <progress id="mp3Progress" max="1" value="0" hidden></progress>
             <a class="primary mp3-download" id="mp3Download" download="长文朗读.mp3" hidden>保存 MP3 文件</a>
             <button class="secondary mp3-button" id="mp3Retry" hidden>重试获取文件</button>
+            <a class="hint" id="downloadPricing" href="/pricing.html">查看单次下载价格</a>
             <p class="hint mp3-status" id="mp3Status" role="status">下载功能正在测试，暂未开放。原有朗读功能不受影响。</p>
           </section>
         </div>
@@ -134,9 +135,12 @@
       <section class="card privacy-card">
         <h2>隐私与使用说明</h2>
         <label class="analytics-choice"><input type="checkbox" id="pageCountOptIn" /> 匿名访问次数统计（默认开启，可关闭）</label>
-        <p class="hint">每次打开页面记录一次访问事件，不使用访客标识或追踪 Cookie，刷新会重新计数。尊重之前的统计拒绝选择；在未另行设置时遵从浏览器的隐私信号。</p>
+        <p class="hint">每次打开页面计一次，刷新会重新计数；不识别具体访客。</p>
+        <label class="analytics-choice"><input type="checkbox" id="activityOptIn" /> 匿名使用次数统计（新访客默认开启，可关闭）</label>
+        <p class="hint">每个页面仅计首次实际朗读、在线音频生成成功及查看下载价格，用于判断功能需求。已有统计选择保持不变，关闭访问统计也会关闭本项。</p>
         <label class="analytics-choice"><input type="checkbox" id="analyticsOptIn" /> 自愿提供更多匿名使用统计</label>
-        <p class="hint">详细统计默认关闭，可随时取消。开启后额外统计每日浏览、回访、开始朗读次数和估算播放时长。两类统计均不发送文章、网页地址、账号、设备标识或 IP 地址作为统计数据。浏览器本地记住选择；仅在开启详细统计时记录上次统计日期（朗读进度也仅保存在本机）。平台基础访问日志可能独立记录网络信息。</p>
+        <p class="hint">详细统计默认关闭，额外统计每日浏览、回访、朗读次数及估算播放时长。统计不发送文章、网页地址、账号、设备标识或 IP 地址作为统计数据，不使用追踪 Cookie。浏览器本地仅记住选择；详细统计开启时记录上次统计日期。托管平台基础访问日志可能独立记录网络信息。</p>
+        <p class="hint" id="privacySignalMessage" hidden>浏览器已启用隐私信号，本网站已停止匿名统计。</p>
         <p class="hint">网页提取需要将链接发送至服务器；在线朗读会把每段文字发送给 Edge 在线语音服务。请勿输入密码、私密文件或含访问令牌的链接，只使用有权阅读的内容。语音为 AI 合成，服务可能限流或暂时中断。</p>
       </section>
       <footer class="site-footer">
@@ -149,7 +153,7 @@
         <p>客服与内容举报：<a href="mailto:lhuanc99@foxmail.com">lhuanc99@foxmail.com</a></p>
       </footer>
     </main>
-    <script src="/app.js"></script>
+    <script src="/app.js?v=analytics-20261230"></script>
     <script src="/mp3-client.js"></script>
   </body>
 </html>
