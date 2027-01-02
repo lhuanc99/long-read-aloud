@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://long-read-aloud.onrender.com/sitemap.xml

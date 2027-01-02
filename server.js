@@ -91,6 +91,8 @@ const mimeTypes = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon"
 };
@@ -218,7 +220,7 @@ async function recordAnalytics(request, response) {
   response.writeHead(204, { "Cache-Control": "no-store" }); response.end();
 }
 
-const staticFiles = new Set(["/index.html", "/app.js", "/mp3-client.js", "/order-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css", "/checkout.html", "/checkout.js", "/checkout.css", "/purchase.html", "/purchase.js", "/purchase.css", "/purchase-link.js"]);
+const staticFiles = new Set(["/robots.txt", "/sitemap.xml", "/index.html", "/app.js", "/mp3-client.js", "/order-client.js", "/styles.css", "/manifest.json", "/terms.html", "/privacy.html", "/acceptable-use.html", "/pricing.html", "/info.css", "/checkout.html", "/checkout.js", "/checkout.css", "/purchase.html", "/purchase.js", "/purchase.css", "/purchase-link.js"]);
 async function serveStatic(request, response) {
   const pathname = request.url.split("?")[0];
   const requested = pathname === "/" ? "/index.html" : pathname;
@@ -228,7 +230,8 @@ async function serveStatic(request, response) {
     const data = await fs.readFile(filePath);
     response.writeHead(200, {
       "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
-      "Cache-Control": "no-cache"
+      "Cache-Control": "no-cache",
+      ...(["/checkout.html", "/purchase.html"].includes(requested) ? { "X-Robots-Tag": "noindex, follow" } : {})
     });
     response.end(data);
   } catch {
@@ -317,7 +320,7 @@ const server = http.createServer({ requestTimeout: 30000, headersTimeout: 10000,
       if (request.url === "/api/fetch-url") return await limited("page", response, () => fetchWebPage(request, response));
       if (request.url === "/api/analytics") return await limited("analytics", response, () => recordAnalytics(request, response));
     }
-    if (request.method === "GET") return await serveStatic(request, response);
+    if (request.method === "GET" || (request.method === "HEAD" && (request.url === "/" || staticFiles.has(request.url.split("?")[0])))) return await serveStatic(request, response);
     response.writeHead(405); response.end("Method Not Allowed");
   } catch (error) {
     if (!(error instanceof RequestError)) console.error("Request failed", error.name);
